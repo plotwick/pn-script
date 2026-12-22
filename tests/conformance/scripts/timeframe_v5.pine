@@ -1,0 +1,8 @@
+// The bars are daily. The period is "D", with 1 character.
+//@version=5
+indicator("Time frame")
+plot(timeframe.period == "D" ? 1 : 0, "Period")
+plot(str.length(timeframe.period), "Length")
+plot(timeframe.multiplier, "Multiplier")
+plot(timeframe.isdaily and timeframe.isdwm ? 1 : 0, "Daily")
+plot(timeframe.isintraday or timeframe.isweekly or timeframe.ismonthly ? 1 : 0, "Other")

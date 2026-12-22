@@ -1,0 +1,392 @@
+//! Dates and times. The time zone of the exchange is always New York.
+
+use barscope_core::TimeFrame;
+use chrono::{
+    DateTime, Datelike, FixedOffset, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta,
+    TimeZone, Timelike,
+};
+use chrono_tz::America::New_York;
+use chrono_tz::Tz;
+
+use super::{Args, Builtin, Fault, Kind, Param, Ret};
+use crate::value::{Const, Ty, Value};
+
+type Result = std::result::Result<Value, Fault>;
+
+/// Each function has the time as the first argument, and an optional time zone.
+const PARTS: &[Param] = &[
+    Param::new("time", Kind::Num),
+    Param::optional("timezone", Kind::Str),
+];
+
+pub static FUNCTIONS: &[Builtin] = &[
+    Builtin::pure("year", PARTS, Ret::Int, |_, args| part(args, get_year)),
+    Builtin::pure("month", PARTS, Ret::Int, |_, args| part(args, get_month)),
+    Builtin::pure("weekofyear", PARTS, Ret::Int, |_, args| {
+        part(args, get_week)
+    }),
+    Builtin::pure("dayofmonth", PARTS, Ret::Int, |_, args| part(args, get_day)),
+    Builtin::pure("dayofweek", PARTS, Ret::Int, |_, args| {
+        part(args, get_weekday)
+    }),
+    Builtin::pure("hour", PARTS, Ret::Int, |_, args| part(args, get_hour)),
+    Builtin::pure("minute", PARTS, Ret::Int, |_, args| part(args, get_minute)),
+    Builtin::pure("second", PARTS, Ret::Int, |_, args| part(args, get_second)),
+    Builtin::pure(
+        "timestamp",
+        &[Param::new("dateString", Kind::Str)],
+        Ret::Int,
+        |_, args| {
+            let Some(text) = args.text(0) else {
+                return Ok(Value::Na);
+            };
+            let time = parse_date(&text);
+            time.map(Value::Int)
+                .ok_or_else(|| format!("'{text}' is not a date that timestamp can read").into())
+        },
+    ),
+    Builtin::pure(
+        "timestamp",
+        &[
+            Param::new("year", Kind::Num),
+            Param::new("month", Kind::Num),
+            Param::new("day", Kind::Num),
+            Param::optional("hour", Kind::Num),
+            Param::optional("minute", Kind::Num),
+            Param::optional("second", Kind::Num),
+        ],
+        Ret::Int,
+        |_, args| Ok(from_parts(args, 0, Zone::Named(New_York))),
+    ),
+    Builtin::pure(
+        "timestamp",
+        &[
+            Param::new("timezone", Kind::Str),
+            Param::new("year", Kind::Num),
+            Param::new("month", Kind::Num),
+            Param::new("day", Kind::Num),
+            Param::optional("hour", Kind::Num),
+            Param::optional("minute", Kind::Num),
+            Param::optional("second", Kind::Num),
+        ],
+        Ret::Int,
+        |_, args| Ok(from_parts(args, 1, zone(args, 0)?)),
+    ),
+];
+
+pub fn constant(name: &str) -> Option<(Const, Ty)> {
+    const DAYS: [&str; 7] = [
+        "sunday",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+    ];
+    let day = name.strip_prefix("dayofweek.")?;
+    let index = DAYS.iter().position(|other| *other == day)?;
+    Some((Const::Int(index as i64 + 1), Ty::Int))
+}
+
+pub fn year(time: i64) -> Value {
+    new_york(time, get_year)
+}
+
+pub fn month(time: i64) -> Value {
+    new_york(time, get_month)
+}
+
+pub fn week_of_year(time: i64) -> Value {
+    new_york(time, get_week)
+}
+
+pub fn day_of_month(time: i64) -> Value {
+    new_york(time, get_day)
+}
+
+pub fn day_of_week(time: i64) -> Value {
+    new_york(time, get_weekday)
+}
+
+pub fn hour(time: i64) -> Value {
+    new_york(time, get_hour)
+}
+
+pub fn minute(time: i64) -> Value {
+    new_york(time, get_minute)
+}
+
+pub fn second(time: i64) -> Value {
+    new_york(time, get_second)
+}
+
+/// The number of the calendar day in New York.
+pub fn day_number(time: i64) -> f64 {
+    let local = Zone::Named(New_York).local(time);
+    local.map_or(f64::NAN, |local| f64::from(local.num_days_from_ce()))
+}
+
+/// The name of a time frame: minutes as digits, or a letter for a longer one.
+///
+/// The letter has a multiplier only in version 6 (migration guide to version 6, section "The
+/// timeframe.period variable").
+pub fn period(timeframe: TimeFrame, version: u32) -> String {
+    let letter = match timeframe {
+        TimeFrame::Min(count) => return count.to_string(),
+        TimeFrame::Hour(count) => return (u64::from(count) * 60).to_string(),
+        TimeFrame::Day => "D",
+        TimeFrame::Week => "W",
+        TimeFrame::Month => "M",
+    };
+    if version >= 6 {
+        format!("1{letter}")
+    } else {
+        letter.to_string()
+    }
+}
+
+/// The end of a bar. Barscope has no session data, so a bar of a day, a week, or a month ends at
+/// the end of that calendar period in New York.
+pub fn close_time(time: i64, timeframe: TimeFrame) -> Value {
+    let minutes = match timeframe {
+        TimeFrame::Min(count) => i64::from(count),
+        TimeFrame::Hour(count) => i64::from(count) * 60,
+        _ => {
+            let zone = Zone::Named(New_York);
+            let end = zone.local(time).and_then(|local| match timeframe {
+                TimeFrame::Month => local.checked_add_months(Months::new(1)),
+                TimeFrame::Week => local.checked_add_signed(TimeDelta::days(7)),
+                _ => local.checked_add_signed(TimeDelta::days(1)),
+            });
+            let end = end.and_then(|end| zone.utc(end));
+            return end.map_or(Value::Na, Value::Int);
+        }
+    };
+    time.checked_add(minutes * 60_000)
+        .map_or(Value::Na, Value::Int)
+}
+
+type Get = fn(NaiveDateTime) -> i64;
+
+fn get_year(local: NaiveDateTime) -> i64 {
+    i64::from(local.year())
+}
+
+fn get_month(local: NaiveDateTime) -> i64 {
+    i64::from(local.month())
+}
+
+fn get_week(local: NaiveDateTime) -> i64 {
+    i64::from(local.iso_week().week())
+}
+
+fn get_day(local: NaiveDateTime) -> i64 {
+    i64::from(local.day())
+}
+
+fn get_weekday(local: NaiveDateTime) -> i64 {
+    i64::from(local.weekday().number_from_sunday())
+}
+
+fn get_hour(local: NaiveDateTime) -> i64 {
+    i64::from(local.hour())
+}
+
+fn get_minute(local: NaiveDateTime) -> i64 {
+    i64::from(local.minute())
+}
+
+fn get_second(local: NaiveDateTime) -> i64 {
+    i64::from(local.second())
+}
+
+fn new_york(time: i64, get: Get) -> Value {
+    let local = Zone::Named(New_York).local(time);
+    local.map_or(Value::Na, |local| Value::Int(get(local)))
+}
+
+fn part(args: &Args, get: Get) -> Result {
+    let zone = if args.get(1).is_some() {
+        zone(args, 1)?
+    } else {
+        Zone::Named(New_York)
+    };
+    let local = args.value(0).as_int().and_then(|time| zone.local(time));
+    Ok(local.map_or(Value::Na, |local| Value::Int(get(local))))
+}
+
+#[derive(Clone, Copy)]
+enum Zone {
+    Named(Tz),
+    Fixed(FixedOffset),
+}
+
+impl Zone {
+    fn local(self, time: i64) -> Option<NaiveDateTime> {
+        let utc = DateTime::from_timestamp_millis(time)?;
+        Some(match self {
+            Self::Named(zone) => utc.with_timezone(&zone).naive_local(),
+            Self::Fixed(zone) => utc.with_timezone(&zone).naive_local(),
+        })
+    }
+
+    fn utc(self, local: NaiveDateTime) -> Option<i64> {
+        let at = |local: NaiveDateTime| match self {
+            Self::Named(zone) => {
+                let time = zone.from_local_datetime(&local).earliest()?;
+                Some(time.timestamp_millis())
+            }
+            Self::Fixed(zone) => {
+                let time = zone.from_local_datetime(&local).earliest()?;
+                Some(time.timestamp_millis())
+            }
+        };
+        // The hour that daylight saving time skips does not exist. The hour after it does.
+        at(local).or_else(|| at(local.checked_add_signed(TimeDelta::hours(1))?))
+    }
+}
+
+fn zone(args: &Args, index: usize) -> std::result::Result<Zone, Fault> {
+    let text = args.text(index).unwrap_or_default();
+    parse_zone(&text).ok_or_else(|| format!("'{text}' is not a time zone").into())
+}
+
+/// Reads `America/New_York`, `UTC`, `GMT+5`, or `UTC-03:30`.
+fn parse_zone(text: &str) -> Option<Zone> {
+    let offset = text
+        .strip_prefix("UTC")
+        .or_else(|| text.strip_prefix("GMT"));
+    match offset {
+        Some("") => Some(Zone::Fixed(FixedOffset::east_opt(0)?)),
+        Some(offset) => parse_offset(offset).map(Zone::Fixed),
+        None => text.parse().ok().map(Zone::Named),
+    }
+}
+
+/// Reads `+5`, `+05`, `+0530`, or `+05:30`.
+fn parse_offset(text: &str) -> Option<FixedOffset> {
+    let (sign, digits) = match text.split_at_checked(1)? {
+        ("+", digits) => (1, digits),
+        ("-", digits) => (-1, digits),
+        _ => return None,
+    };
+    let (hours, minutes) = match digits.split_once(':') {
+        Some(parts) => parts,
+        None if digits.len() == 4 => digits.split_at_checked(2)?,
+        None => (digits, "0"),
+    };
+    let (hours, minutes) = (parse_digits(hours)?, parse_digits(minutes)?);
+    if hours > 14 || minutes > 59 {
+        return None;
+    }
+    FixedOffset::east_opt(sign * (hours * 3600 + minutes * 60) as i32)
+}
+
+/// Reads one or two digits.
+fn parse_digits(text: &str) -> Option<u32> {
+    let is_number = matches!(text.len(), 1 | 2) && text.bytes().all(|b| b.is_ascii_digit());
+    is_number.then(|| text.parse().ok())?
+}
+
+/// Makes a time from the parts. A part that is too large goes into the next part: day 32 of
+/// January is February 1.
+fn from_parts(args: &Args, first: usize, zone: Zone) -> Value {
+    let part = |index: usize, default: i64| match args.get(first + index) {
+        None => Some(default),
+        // The limit keeps the calculations below inside the range of `i64`.
+        Some(value) => value.as_int().filter(|part| part.unsigned_abs() < 1 << 40),
+    };
+    let time = || {
+        let months = part(0, 0)? * 12 + part(1, 1)? - 1;
+        let year = i32::try_from(months.div_euclid(12)).ok()?;
+        let start = NaiveDate::from_ymd_opt(year, months.rem_euclid(12) as u32 + 1, 1)?;
+        let hours = (part(2, 1)? - 1) * 24 + part(3, 0)?;
+        let seconds = (hours * 60 + part(4, 0)?) * 60 + part(5, 0)?;
+        let local = start
+            .and_time(NaiveTime::MIN)
+            .checked_add_signed(TimeDelta::try_seconds(seconds)?)?;
+        zone.utc(local)
+    };
+    time().map_or(Value::Na, Value::Int)
+}
+
+/// Reads a date as the reference manual shows it: ISO 8601, for example `2020-02-20T15:30+02:00`,
+/// or with a month name, for example `20 Feb 2020 15:30 GMT+0200`. The default time zone is UTC.
+fn parse_date(text: &str) -> Option<i64> {
+    let is_iso = text.as_bytes().get(4) == Some(&b'-');
+    let (date, time, zone) = if is_iso {
+        parse_iso(text)?
+    } else {
+        parse_words(text)?
+    };
+    zone.utc(date.and_time(time))
+}
+
+type DateParts = (NaiveDate, NaiveTime, Zone);
+
+fn parse_iso(text: &str) -> Option<DateParts> {
+    let date: NaiveDate = text.get(..10)?.parse().ok()?;
+    let utc = Zone::Fixed(FixedOffset::east_opt(0)?);
+    let rest = &text[10..];
+    if rest.is_empty() {
+        return Some((date, NaiveTime::MIN, utc));
+    }
+    let rest = rest.strip_prefix(['T', ' '])?;
+    if let Some(time) = rest.strip_suffix('Z') {
+        return Some((date, parse_time(time)?, utc));
+    }
+    match rest.find(['+', '-']) {
+        Some(sign) => {
+            let zone = Zone::Fixed(parse_offset(&rest[sign..])?);
+            Some((date, parse_time(rest[..sign].trim_end())?, zone))
+        }
+        None => Some((date, parse_time(rest)?, utc)),
+    }
+}
+
+/// Reads `15:30` or `15:30:05`.
+fn parse_time(text: &str) -> Option<NaiveTime> {
+    let mut parts = text.split(':');
+    let (hour, minute) = (parse_digits(parts.next()?)?, parse_digits(parts.next()?)?);
+    let second = match parts.next() {
+        // A fraction of a second is not important here.
+        Some(second) => parse_digits(second.split('.').next()?)?,
+        None => 0,
+    };
+    let time = NaiveTime::from_hms_opt(hour, minute, second)?;
+    parts.next().is_none().then_some(time)
+}
+
+fn parse_words(text: &str) -> Option<DateParts> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let (mut year, mut month, mut day) = (None, None, None);
+    let mut time = NaiveTime::MIN;
+    let mut zone = Zone::Fixed(FixedOffset::east_opt(0)?);
+    for word in text.split_whitespace() {
+        // The name of the weekday has no effect.
+        if word.ends_with(',') && word.starts_with(|c: char| c.is_alphabetic()) {
+            continue;
+        }
+        let word = word.trim_end_matches(',');
+        let is_number = word.bytes().all(|b| b.is_ascii_digit());
+        if word.contains(':') && word.starts_with(|c: char| c.is_ascii_digit()) {
+            time = parse_time(word)?;
+        } else if is_number && word.len() == 4 {
+            year = Some(word.parse().ok()?);
+        } else if is_number {
+            day = Some(parse_digits(word)?);
+        } else if let Some(other) = parse_offset(word) {
+            zone = Zone::Fixed(other);
+        } else if word.starts_with("GMT") || word.starts_with("UTC") {
+            zone = parse_zone(word)?;
+        } else {
+            let name = word.get(..3)?.to_ascii_lowercase();
+            month = Some(MONTHS.iter().position(|other| *other == name)? as u32 + 1);
+        }
+    }
+    let date = NaiveDate::from_ymd_opt(year?, month?, day?)?;
+    Some((date, time, zone))
+}

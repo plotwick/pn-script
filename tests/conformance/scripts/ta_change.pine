@@ -1,0 +1,11 @@
+// The closes are 10 to 19.
+// The close changes by 1 on each bar, by 3 in 3 bars, and by 2 in 2 bars.
+// roc(2) = 100 * 2 / close[2]: 200 / 10 = 20, 200 / 11, 200 / 12, ...
+// The bool close > 14 changes one time, at bar 5.
+//@version=5
+indicator("Change")
+plot(ta.change(close), "One")
+plot(ta.change(close, 3), "Three")
+plot(ta.mom(close, 2), "Momentum")
+plot(ta.roc(close, 2), "Rate")
+plot(ta.change(close > 14) ? 1 : 0, "Bool")

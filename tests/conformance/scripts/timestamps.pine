@@ -1,0 +1,13 @@
+// The first bar is on 2025-01-06 at 0:00 in New York, which is 5:00 in UTC. The second bar is one
+// day later: 24 * 60 = 1440 minutes. The weekend makes the step 3 * 1440 = 4320 minutes at bar 5.
+// Each form of the same time gives the time of the first bar, so the difference is 0 there.
+// Day 0 of January is December 31, and day 32 is February 1.
+//@version=6
+indicator("Timestamps")
+first = timestamp(2025, 1, 6, 0, 0, 0)
+plot((time - first) / 60000, "Minutes")
+plot(first - timestamp("UTC", 2025, 1, 6, 5, 0, 0), "UTC")
+plot(first - timestamp("2025-01-06T00:00:00-05:00"), "ISO")
+plot(first - timestamp("06 Jan 2025 05:00"), "Words")
+plot(dayofmonth(timestamp(2025, 1, 0)), "Day 0")
+plot(month(timestamp(2025, 1, 32)), "Day 32")

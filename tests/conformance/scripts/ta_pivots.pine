@@ -1,0 +1,10 @@
+// valley = 4, 3, 2, 1, 0, 1, 2, 3, 4, 5. The lowest value 0 is at bar 4. The 2 bars on the right are
+// complete at bar 6.
+// top = 1, 2, 3, 4, 4, 4, 3, 2, 1, 0. The last of the equal values is at bar 5, and it is lower than
+// no value on its left. The 2 bars on its right are complete at bar 7.
+//@version=5
+indicator("Pivots")
+valley = math.abs(bar_index - 4)
+top = math.min(5 - valley, 4)
+plot(ta.pivotlow(valley, 2, 2), "Low")
+plot(ta.pivothigh(top, 2, 2), "High")

@@ -1,0 +1,11 @@
+// The closes are 10 to 19.
+// Each high is 1 more than the high before, so the upward movement is 1 from bar 1. The low rises too,
+// so the downward movement is 0. The true range is 3 from bar 1.
+// rma(3) starts at bar 3: +DI = 100 * 1 / 3, -DI = 0.
+// |+DI - -DI| / (+DI + -DI) = 1, and its rma(3) starts at bar 5: ADX = 100.
+//@version=6
+indicator("DMI")
+[plus, minus, adx] = ta.dmi(3, 3)
+plot(plus, "Plus")
+plot(minus, "Minus")
+plot(adx, "ADX")

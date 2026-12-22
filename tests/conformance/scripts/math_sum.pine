@@ -1,0 +1,8 @@
+// The closes are 10 to 19.
+// 10 + 11 + 12 = 33, and each bar after it adds 3.
+// A na value does not count. The source has no value at bar 2, so the sums of 2 values are:
+// na, 10 + 11 = 21, 21 again, 11 + 13 = 24, 13 + 14 = 27, 29, 31, 33, 35, 37
+//@version=5
+indicator("Sum")
+plot(math.sum(close, 3), "Sum")
+plot(math.sum(bar_index == 2 ? na : close, 2), "Gap")

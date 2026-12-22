@@ -1,0 +1,11 @@
+// The closes are 10 to 19.
+// The volumes are 100, 200, 300, ...
+// The close rises on each bar from bar 1, so OBV adds each volume from there:
+// 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400.
+// mfi(3) at bar 2: the first bar has no change, so it is in both sums.
+// up = 10 * 100 + 11 * 200 + 12 * 300 = 6800, down = 10 * 100 = 1000
+// 100 - 100 / (1 + 6.8) = 680 / 7.8. After that, there is no downward flow: 100.
+//@version=5
+indicator("Volume")
+plot(ta.obv, "OBV")
+plot(ta.mfi(close, 3), "MFI")

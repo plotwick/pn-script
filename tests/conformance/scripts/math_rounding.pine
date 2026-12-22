@@ -1,0 +1,15 @@
+// A tie goes up: round(2.5) = 3 and round(-2.5) = -2.
+// round(1.2345, 2) = 1.23, floor(-1.5) = -2, ceil(-1.5) = -1
+// The price step is 0.01: 1.236 becomes 1.24.
+// The remainder has the sign of the divisor: -7 - 3 * floor(-7 / 3) = -7 + 9 = 2.
+// 0.1 + 0.2 is equal to 0.3, because a comparison uses 9 decimals.
+//@version=6
+indicator("Rounding")
+plot(math.round(2.5), "Up")
+plot(math.round(-2.5), "Down")
+plot(math.round(1.2345, 2), "Decimals")
+plot(math.floor(-1.5), "Floor")
+plot(math.ceil(-1.5), "Ceil")
+plot(math.round_to_mintick(1.236), "Tick")
+plot(-7 % 3, "Remainder")
+plot(0.1 + 0.2 == 0.3 ? 1 : 0, "Equal")

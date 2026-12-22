@@ -1,0 +1,7 @@
+// The closes are 10 to 19.
+// The length is 3, because the manifest gives this value to the input.
+// (10 + 11 + 12) / 3 = 11, and each bar after it adds 1.
+//@version=5
+indicator("SMA")
+length = input.int(5, "Length")
+plot(ta.sma(close, length), "SMA")

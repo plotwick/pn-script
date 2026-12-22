@@ -1,0 +1,13 @@
+// The closes are 10 to 19.
+// abs(10 - close) = 0, 1, 2, ...
+// max(1, close - 12, 3) = 3 up to the close 15, and then 4, 5, 6, 7.
+// min(close, 14, 20) = 10 to 14, and then 14.
+// avg(1, 2, 6) = 9 / 3 = 3
+// sign(14 - close) = 1 for the closes 10 to 13, 0 for 14, and -1 for 15 and more.
+//@version=5
+indicator("Math")
+plot(math.abs(10 - close), "Abs")
+plot(math.max(1, close - 12, 3), "Max")
+plot(math.min(close, 14, 20), "Min")
+plot(math.avg(1, 2, 6), "Avg")
+plot(math.sign(14 - close), "Sign")

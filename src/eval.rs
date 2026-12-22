@@ -1,0 +1,715 @@
+//! The evaluator: runs the full script one time for each bar, from the first bar to the last bar.
+//!
+//! An `Instance` has all data of one run, so more than one can exist at the same time.
+
+use barscope_core::{DataContext, DiagnosticCode, InputValues, Span, StudyOutput};
+
+use crate::ast::{BinOp, UnOp};
+use crate::builtins::input::{Setting, resolve};
+use crate::builtins::plot::OutputFn;
+use crate::builtins::vars::{Env, Market};
+use crate::builtins::{Action, Args, Builtin, Cx, Fault, State};
+use crate::check::{MAX_STACK, stack_address};
+use crate::output::{self, Column};
+use crate::program::*;
+use crate::value::{Value, arithmetic, compare, text_limit};
+
+/// The limit for the loop iterations at one bar.
+const MAX_ITERATIONS: u32 = 1_000_000;
+
+/// The limit for the work of one run, in evaluated expressions. It stops a script with large loops
+/// on many bars.
+const MAX_STEPS: u64 = 500_000_000;
+
+/// The limit for the function calls that keep state. A function that calls another one two times
+/// doubles the count at each level.
+const MAX_FRAMES: usize = 10_000;
+
+/// An error of a script during a run.
+#[derive(Debug)]
+pub(crate) struct EvalError {
+    pub code: DiagnosticCode,
+    pub message: String,
+    pub span: Span,
+}
+
+type EvalResult<T> = Result<T, Box<EvalError>>;
+
+/// One variable during a run.
+#[derive(Debug, Default)]
+struct Slot {
+    current: Option<Value>,
+    /// The last value of each bar on which the variable got a value. `None` if no `[]` reads the
+    /// variable.
+    history: Option<Vec<(usize, Value)>>,
+}
+
+impl Slot {
+    fn new(info: &SlotInfo) -> Self {
+        Self {
+            current: None,
+            history: info.has_history.then(Vec::new),
+        }
+    }
+
+    fn set(&mut self, bar: usize, value: Value) {
+        if let Some(history) = &mut self.history {
+            history.pop_if(|(last, _)| *last == bar);
+            history.push((bar, value.clone()));
+        }
+        self.current = Some(value);
+    }
+
+    fn get(&self) -> Value {
+        self.current.clone().unwrap_or(Value::Na)
+    }
+
+    /// The value that the variable had at the end of an earlier bar.
+    ///
+    /// If its scope did not run on that bar, this is the last value before it (user manual, page
+    /// "Execution model", section "Time series in scopes"). It is not the value of `offset`
+    /// executions ago.
+    fn at(&self, bar: usize) -> Option<Value> {
+        let history = self.history.as_ref()?;
+        let after = history.partition_point(|(other, _)| *other <= bar);
+        Some(history[after.checked_sub(1)?].1.clone())
+    }
+}
+
+/// The variables of a function call, and the state of the calls in it. Each written call has its
+/// own frame, and the frame stays from bar to bar.
+#[derive(Default)]
+struct Frame {
+    slots: Vec<Slot>,
+    /// One for each call in the body.
+    children: Vec<Child>,
+}
+
+impl Frame {
+    fn new(slots: &[SlotInfo], sites: u32) -> Self {
+        Self {
+            slots: slots.iter().map(Slot::new).collect(),
+            children: (0..sites).map(|_| Child::Empty).collect(),
+        }
+    }
+}
+
+#[derive(Default)]
+enum Child {
+    /// The call did not run yet.
+    #[default]
+    Empty,
+    User(Box<Frame>),
+    Builtin(Box<State>),
+}
+
+/// How a block ended, with the value of its last statement.
+enum Flow {
+    Next(Value),
+    Break,
+    Continue,
+}
+
+pub(crate) struct Instance<'a> {
+    program: &'a Program,
+    market: &'a Market<'a>,
+    bar: usize,
+    consts: Vec<Value>,
+    inputs: Vec<Setting<Value>>,
+    globals: Vec<Slot>,
+    root: Frame,
+    columns: Vec<Column>,
+    /// The position of the color argument of each output.
+    colors: Vec<Option<usize>>,
+    /// Loop iterations at the current bar.
+    iterations: u32,
+    steps: u64,
+    frames: usize,
+    stack_base: usize,
+}
+
+/// Runs a program on the bars of the chart.
+pub(crate) fn run(
+    program: &Program,
+    data: &dyn DataContext,
+    inputs: &InputValues,
+) -> Result<StudyOutput, EvalError> {
+    let market = Market::new(data.primary(), data.tick_size(), program.version);
+    let mut instance = Instance::new(program, &market, inputs)?;
+    instance.run_all()?;
+    let Instance { columns, .. } = instance;
+    Ok(output::study(&program.header, &program.outputs, columns))
+}
+
+impl<'a> Instance<'a> {
+    fn new(
+        program: &'a Program,
+        market: &'a Market<'a>,
+        inputs: &InputValues,
+    ) -> Result<Self, EvalError> {
+        let mut settings = Vec::new();
+        for info in &program.inputs {
+            let setting = resolve(info, inputs, program.version);
+            settings.push(setting.map_err(|message| EvalError {
+                code: DiagnosticCode::Runtime,
+                message: format!("{message} (bar 0)"),
+                span: info.span,
+            })?);
+        }
+        let bars = market.series.bars.len();
+        let columns = program.outputs.iter().map(|_| Column {
+            values: vec![f64::NAN; bars],
+            colors: None,
+            settings: Vec::new(),
+        });
+        let colors = program.outputs.iter().map(|info| info.param("color"));
+        Ok(Self {
+            program,
+            market,
+            bar: 0,
+            consts: program.consts.iter().map(|value| value.value()).collect(),
+            inputs: settings,
+            globals: program.globals.iter().map(Slot::new).collect(),
+            root: Frame::new(&[], program.sites),
+            columns: columns.collect(),
+            colors: colors.collect(),
+            iterations: 0,
+            steps: 0,
+            frames: 0,
+            stack_base: stack_address(),
+        })
+    }
+
+    fn run_all(&mut self) -> Result<(), EvalError> {
+        let mut root = std::mem::take(&mut self.root);
+        for bar in 0..self.market.series.bars.len() {
+            self.bar = bar;
+            self.iterations = 0;
+            self.block(&mut root, &self.program.body)
+                .map_err(|error| *error)?;
+        }
+        Ok(())
+    }
+
+    fn env(&self) -> Env<'a> {
+        Env {
+            market: self.market,
+            bar: self.bar,
+        }
+    }
+
+    /// Makes an error that has the index of the bar.
+    #[cold]
+    fn error<T>(&self, fault: impl Into<Fault>, span: Span) -> EvalResult<T> {
+        let Fault { code, message } = fault.into();
+        let separator = if message.is_empty() { "" } else { " " };
+        Err(Box::new(EvalError {
+            code,
+            message: format!("{message}{separator}(bar {})", self.bar),
+            span,
+        }))
+    }
+
+    fn slot<'b>(&'b mut self, frame: &'b mut Frame, slot: SlotRef) -> &'b mut Slot {
+        match slot {
+            SlotRef::Global(index) => &mut self.globals[index as usize],
+            SlotRef::Local(index) => &mut frame.slots[index as usize],
+        }
+    }
+
+    fn set(&mut self, frame: &mut Frame, slot: SlotRef, value: Value) {
+        let bar = self.bar;
+        self.slot(frame, slot).set(bar, value);
+    }
+}
+
+/// Statements.
+impl<'a> Instance<'a> {
+    fn block(&mut self, frame: &mut Frame, block: &'a CBlock) -> EvalResult<Flow> {
+        let mut last = Value::Na;
+        for stmt in block {
+            last = match stmt {
+                // `break` in an `if` belongs to the loop around it, so it must pass through here.
+                CStmt::Expr(expr) if is_structure(expr) => match self.structure(frame, expr)? {
+                    Flow::Next(value) => value,
+                    flow => return Ok(flow),
+                },
+                CStmt::Expr(expr) => self.eval(frame, expr)?,
+                CStmt::Set { slot, value, once } => {
+                    if *once && self.slot(frame, *slot).current.is_some() {
+                        self.slot(frame, *slot).get()
+                    } else {
+                        let value = self.eval(frame, value)?;
+                        self.set(frame, *slot, value.clone());
+                        value
+                    }
+                }
+                CStmt::SetTuple { slots, value } => {
+                    let value = self.eval(frame, value)?;
+                    for (index, slot) in slots.iter().enumerate() {
+                        let item = match &value {
+                            Value::Tuple(items) => items.get(index).cloned(),
+                            _ => None,
+                        };
+                        if let Some(slot) = slot {
+                            self.set(frame, *slot, item.unwrap_or(Value::Na));
+                        }
+                    }
+                    value
+                }
+                CStmt::Break => return Ok(Flow::Break),
+                CStmt::Continue => return Ok(Flow::Continue),
+            };
+        }
+        Ok(Flow::Next(last))
+    }
+
+    /// Counts one iteration of a loop.
+    fn iterate(&mut self, span: Span) -> EvalResult<()> {
+        self.iterations += 1;
+        if self.iterations > MAX_ITERATIONS {
+            let message = format!("the loops have more than {MAX_ITERATIONS} iterations");
+            return self.error(message, span);
+        }
+        Ok(())
+    }
+}
+
+fn is_structure(expr: &CExpr) -> bool {
+    matches!(
+        expr.kind,
+        CKind::If { .. } | CKind::For { .. } | CKind::While { .. } | CKind::Switch { .. }
+    )
+}
+
+/// The value of a structure that no branch gives a value.
+fn missing(is_bool: bool) -> Value {
+    if is_bool {
+        Value::Bool(false)
+    } else {
+        Value::Na
+    }
+}
+
+/// Expressions.
+impl<'a> Instance<'a> {
+    fn eval(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Value> {
+        self.steps += 1;
+        if self.steps > MAX_STEPS {
+            return self.error("the script needs too much time".to_string(), expr.span);
+        }
+        if self.stack_base.abs_diff(stack_address()) > MAX_STACK {
+            let message = "the script has too many levels of nesting";
+            return self.error(message.to_string(), expr.span);
+        }
+        match &expr.kind {
+            CKind::Const(index) => Ok(self.consts[*index as usize].clone()),
+            CKind::Var(var) => Ok((var.read)(self.env())),
+            CKind::Slot(slot) => Ok(self.slot(frame, *slot).get()),
+            CKind::Input(index) => Ok(match &self.inputs[*index as usize] {
+                Setting::Const(value) => value.clone(),
+                Setting::Source(var) => (var.read)(self.env()),
+            }),
+            CKind::VarHistory { .. } | CKind::SlotHistory { .. } | CKind::ExprHistory { .. } => {
+                self.history(frame, expr)
+            }
+            CKind::Unary(op, operand) => {
+                let value = self.eval(frame, operand)?;
+                self.unary(*op, &value, expr.span)
+            }
+            CKind::Arithmetic(op, a, b) => {
+                let a = self.eval(frame, a)?;
+                let b = self.eval(frame, b)?;
+                match arithmetic(*op, &a, &b) {
+                    Some(value) if value.is_too_long() => self.error(text_limit(), expr.span),
+                    Some(value) => Ok(value),
+                    None => self.wrong_operands(expr.span),
+                }
+            }
+            CKind::Compare(op, a, b) => {
+                let a = self.eval(frame, a)?;
+                let b = self.eval(frame, b)?;
+                match compare(*op, &a, &b) {
+                    Some(value) => Ok(Value::Bool(value)),
+                    None => self.wrong_operands(expr.span),
+                }
+            }
+            CKind::Logic {
+                op,
+                is_lazy,
+                operands,
+            } => {
+                let decides = *op == BinOp::Or;
+                let first = self.cond(frame, &operands[0])?;
+                if *is_lazy && first == decides {
+                    return Ok(Value::Bool(decides));
+                }
+                let second = self.cond(frame, &operands[1])?;
+                Ok(Value::Bool(match op {
+                    BinOp::Or => first || second,
+                    _ => first && second,
+                }))
+            }
+            // Only the selected value is calculated, so the state in the other one does not move.
+            CKind::Ternary(parts) => {
+                let selected = if self.cond(frame, &parts[0])? { 1 } else { 2 };
+                self.eval(frame, &parts[selected])
+            }
+            CKind::Tuple(items) => {
+                let items: EvalResult<Vec<Value>> =
+                    items.iter().map(|item| self.eval(frame, item)).collect();
+                Ok(Value::Tuple(items?.into()))
+            }
+            CKind::User {
+                function,
+                child,
+                args,
+            } => self.user_call(frame, *function, *child, args, expr.span),
+            CKind::Builtin {
+                builtin,
+                action,
+                child,
+                args,
+            } => self.builtin_call(frame, builtin, *action, *child, args, expr.span),
+            CKind::Output { index, args } => self.output(frame, *index, args),
+            // `block` runs a structure that is a statement. This one is a value.
+            CKind::If { .. } | CKind::For { .. } | CKind::While { .. } | CKind::Switch { .. } => {
+                Ok(match self.structure(frame, expr)? {
+                    Flow::Next(value) => value,
+                    Flow::Break | Flow::Continue => Value::Na,
+                })
+            }
+        }
+    }
+
+    #[cold]
+    fn wrong_operands(&self, span: Span) -> EvalResult<Value> {
+        let message = "the operator does not accept these values";
+        self.error(message.to_string(), span)
+    }
+
+    fn cond(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<bool> {
+        let value = self.eval(frame, expr)?;
+        match value.as_condition() {
+            Some(value) => Ok(value),
+            None => self.error("a condition must be a bool".to_string(), expr.span),
+        }
+    }
+
+    fn unary(&self, op: UnOp, value: &Value, span: Span) -> EvalResult<Value> {
+        let result = match (op, value) {
+            (UnOp::Not, value) => value.as_condition().map(|value| Value::Bool(!value)),
+            (_, Value::Na) => Some(Value::Na),
+            (UnOp::Neg, Value::Int(value)) => Some(Value::Int(value.wrapping_neg())),
+            (UnOp::Neg, Value::Float(value)) => Some(Value::Float(-value)),
+            (UnOp::Plus, Value::Int(_) | Value::Float(_)) => Some(value.clone()),
+            _ => None,
+        };
+        match result {
+            Some(value) => Ok(value),
+            None => self.wrong_operands(span),
+        }
+    }
+
+    #[inline(never)]
+    fn history(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Value> {
+        let (offset, is_bool) = match &expr.kind {
+            CKind::VarHistory {
+                offset, is_bool, ..
+            }
+            | CKind::SlotHistory {
+                offset, is_bool, ..
+            } => (offset, *is_bool),
+            CKind::ExprHistory {
+                slot,
+                value,
+                offset,
+                is_bool,
+            } => {
+                let value = self.eval(frame, value)?;
+                self.set(frame, *slot, value);
+                (offset, *is_bool)
+            }
+            _ => return Ok(Value::Na),
+        };
+        let Some(offset) = self.eval(frame, offset)?.as_int() else {
+            return Ok(missing(is_bool));
+        };
+        let Ok(offset) = usize::try_from(offset) else {
+            let message = format!("the history offset must be 0 or more, but it is {offset}");
+            return self.error(message, expr.span);
+        };
+        let Some(bar) = self.bar.checked_sub(offset) else {
+            return Ok(missing(is_bool));
+        };
+        let value = match &expr.kind {
+            CKind::VarHistory { var, .. } => Some((var.read)(Env {
+                market: self.market,
+                bar,
+            })),
+            CKind::SlotHistory { slot, .. } | CKind::ExprHistory { slot, .. } => {
+                let slot = self.slot(frame, *slot);
+                if offset == 0 {
+                    slot.current.clone()
+                } else {
+                    slot.at(bar)
+                }
+            }
+            _ => None,
+        };
+        Ok(value.unwrap_or_else(|| missing(is_bool)))
+    }
+
+    #[inline(never)]
+    fn user_call(
+        &mut self,
+        frame: &mut Frame,
+        function: u32,
+        child: u32,
+        args: &'a [CExpr],
+        span: Span,
+    ) -> EvalResult<Value> {
+        let program = self.program;
+        let function = &program.functions[function as usize];
+        // The frame leaves its place during the call. The arguments cannot use it, because it
+        // belongs to this call only.
+        let mut callee = match std::mem::take(&mut frame.children[child as usize]) {
+            Child::User(callee) => callee,
+            _ => {
+                self.frames += 1;
+                if self.frames > MAX_FRAMES {
+                    let message = "the functions of this script have too many calls";
+                    return self.error(message.to_string(), span);
+                }
+                Box::new(Frame::new(&function.slots, function.sites))
+            }
+        };
+        for (index, arg) in args.iter().enumerate() {
+            let value = self.eval(frame, arg)?;
+            callee.slots[index].set(self.bar, value);
+        }
+        let flow = self.block(&mut callee, &function.body)?;
+        frame.children[child as usize] = Child::User(callee);
+        Ok(match flow {
+            Flow::Next(value) => value,
+            Flow::Break | Flow::Continue => Value::Na,
+        })
+    }
+
+    #[inline(never)]
+    fn builtin_call(
+        &mut self,
+        frame: &mut Frame,
+        builtin: &'static Builtin,
+        action: Action,
+        child: u32,
+        args: &'a [Option<CExpr>],
+        span: Span,
+    ) -> EvalResult<Value> {
+        let values = self.args(frame, args)?;
+        let place = &mut frame.children[child as usize];
+        if !matches!(place, Child::Builtin(_)) {
+            *place = Child::Builtin(Box::default());
+        }
+        let Child::Builtin(state) = place else {
+            return Ok(Value::Na);
+        };
+        let mut cx = Cx::new(self.env(), state);
+        let args = Args {
+            name: builtin.name,
+            values: &values,
+        };
+        let result = match action {
+            Action::Pure(run) | Action::Series(run) => run(&mut cx, &args),
+            Action::Average(run) => args
+                .length(1)
+                .map(|length| Value::num(run(&mut cx, args.num(0), length))),
+            _ => Ok(Value::Na),
+        };
+        // A window with many values is as much work as many expressions.
+        self.steps += cx.work;
+        match result {
+            Ok(value) if value.is_too_long() => self.error(text_limit(), span),
+            Ok(value) => Ok(value),
+            Err(fault) => self.error(fault, span),
+        }
+    }
+
+    fn args(
+        &mut self,
+        frame: &mut Frame,
+        args: &'a [Option<CExpr>],
+    ) -> EvalResult<Vec<Option<Value>>> {
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            values.push(match arg {
+                Some(arg) => Some(self.eval(frame, arg)?),
+                None => None,
+            });
+        }
+        Ok(values)
+    }
+
+    /// Records the values of a plot function at this bar.
+    #[inline(never)]
+    fn output(
+        &mut self,
+        frame: &mut Frame,
+        index: u32,
+        args: &'a [Option<CExpr>],
+    ) -> EvalResult<Value> {
+        let values = self.args(frame, args)?;
+        let kind = self.program.outputs[index as usize].kind;
+        let color = self.colors[index as usize].and_then(|color| values[color].as_ref());
+        let column = &mut self.columns[index as usize];
+        if let Some(color) = color {
+            let bars = column.values.len();
+            let colors = column.colors.get_or_insert_with(|| vec![None; bars]);
+            colors[self.bar] = color.as_color();
+        }
+        let first = values[0].as_ref();
+        Ok(match kind {
+            OutputFn::Plot | OutputFn::Shape | OutputFn::Char | OutputFn::Hline => {
+                column.values[self.bar] = first.map_or(f64::NAN, Value::as_f64);
+                column.settings = values;
+                if kind == OutputFn::Hline {
+                    Value::Hline(index)
+                } else {
+                    Value::Plot(index)
+                }
+            }
+            OutputFn::Fill | OutputFn::Background | OutputFn::BarColor => {
+                column.settings = values;
+                Value::Na
+            }
+        })
+    }
+
+    #[inline(never)]
+    fn structure(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Flow> {
+        match &expr.kind {
+            CKind::If {
+                branches,
+                other,
+                is_bool,
+            } => {
+                for (cond, block) in branches {
+                    if self.cond(frame, cond)? {
+                        return self.block(frame, block);
+                    }
+                }
+                match other {
+                    Some(block) => self.block(frame, block),
+                    None => Ok(Flow::Next(missing(*is_bool))),
+                }
+            }
+            CKind::Switch {
+                subject,
+                arms,
+                is_bool,
+            } => {
+                let subject = match subject {
+                    Some(subject) => Some(self.eval(frame, subject)?),
+                    None => None,
+                };
+                let mut default = None;
+                for (cond, block) in arms {
+                    let Some(cond) = cond else {
+                        default = Some(block);
+                        continue;
+                    };
+                    let is_selected = match &subject {
+                        None => self.cond(frame, cond)?,
+                        Some(subject) => {
+                            let value = self.eval(frame, cond)?;
+                            match compare(BinOp::Eq, subject, &value) {
+                                Some(is_equal) => is_equal,
+                                None => return self.wrong_operands(cond.span).map(Flow::Next),
+                            }
+                        }
+                    };
+                    if is_selected {
+                        return self.block(frame, block);
+                    }
+                }
+                match default {
+                    Some(block) => self.block(frame, block),
+                    None => Ok(Flow::Next(missing(*is_bool))),
+                }
+            }
+            CKind::While {
+                cond,
+                body,
+                is_bool,
+            } => {
+                let mut last = missing(*is_bool);
+                while self.cond(frame, cond)? {
+                    self.iterate(expr.span)?;
+                    match self.block(frame, body)? {
+                        Flow::Next(value) => last = value,
+                        Flow::Break => break,
+                        Flow::Continue => {}
+                    }
+                }
+                Ok(Flow::Next(last))
+            }
+            CKind::For { .. } => self.for_loop(frame, expr),
+            _ => Ok(Flow::Next(Value::Na)),
+        }
+    }
+
+    fn for_loop(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Flow> {
+        let CKind::For {
+            slot,
+            from,
+            to,
+            by,
+            body,
+            is_bool,
+        } = &expr.kind
+        else {
+            return Ok(Flow::Next(Value::Na));
+        };
+        let mut last = missing(*is_bool);
+        let mut counter = self.eval(frame, from)?;
+        let mut end = self.eval(frame, to)?;
+        let mut step = Value::Int(1);
+        if let Some(by) = by {
+            step = self.eval(frame, by)?;
+            if !(step.is_na() || step.as_f64() > 0.0) {
+                let message = "the step of a loop must be more than 0";
+                return self.error(message.to_string(), by.span);
+            }
+        }
+        // The direction comes from the first values and does not change (user manual, page
+        // "Loops", section "for loops").
+        let is_up = counter.as_f64() <= end.as_f64();
+        let op = if is_up { BinOp::Add } else { BinOp::Sub };
+        loop {
+            let (now, end_now) = (counter.as_f64(), end.as_f64());
+            // A comparison with NaN is false, so a `na` limit gives no iteration.
+            let is_inside = if is_up {
+                now <= end_now
+            } else {
+                now >= end_now
+            };
+            if !is_inside || step.is_na() {
+                break;
+            }
+            self.iterate(expr.span)?;
+            self.set(frame, *slot, counter.clone());
+            match self.block(frame, body)? {
+                Flow::Next(value) => last = value,
+                Flow::Break => break,
+                Flow::Continue => {}
+            }
+            counter = arithmetic(op, &counter, &step).unwrap_or(Value::Na);
+            // Version 6 calculates the limit again before each iteration (migration guide to
+            // version 6, section "for loop boundaries").
+            if self.program.version >= 6 {
+                end = self.eval(frame, to)?;
+            }
+        }
+        Ok(Flow::Next(last))
+    }
+}

@@ -1,0 +1,12 @@
+// Each division has a fraction: 5 / 2 = 2.5 and 10 / 4 = 2.5.
+// bar_index / 2 = 0, 0.5, 1, 1.5, ...
+//@version=6
+indicator("Division")
+ten = 10
+four = 4
+size = input.int(5, "Size")
+plot(5 / 2, "Constants")
+plot(ten / four, "Names")
+plot(5 / 2.0, "Float")
+plot(size / 2, "Input")
+plot(bar_index / 2, "Series")

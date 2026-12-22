@@ -1,0 +1,15 @@
+// The closes are 10 to 19.
+// close[1] is na only on the first bar.
+// nz gives 0, or its second argument. fixnan keeps the last value that is not na.
+// na + 1 is na. A comparison with na is false, also `!=`, so the last two plots are 0.
+//@version=5
+indicator("Missing values")
+back = close[1]
+gap = bar_index % 2 == 0 ? close : na
+plot(nz(back), "Zero")
+plot(nz(back, -1), "Other")
+plot(fixnan(gap), "Fix")
+plot(na(back) ? 1 : 0, "Test")
+plot(back + 1, "Sum")
+plot(bar_index == 0 and back != 5 ? 1 : 0, "Not equal")
+plot(na == na ? 1 : 0, "Equal")

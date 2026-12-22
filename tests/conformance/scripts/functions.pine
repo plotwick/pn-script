@@ -1,0 +1,19 @@
+// The closes are 10 to 19.
+// scale(close) = close * 2, and scale(close, 3) = close * 3.
+// scale(by = 4, x = close) = close * 4.
+// pair(close) = [close + 1, close - 1]. Their sum is close * 2.
+// twice(close) = scale(scale(close)) = close * 4.
+//@version=5
+indicator("Functions")
+scale(x, by = 2) => x * by
+pair(float x) =>
+    above = x + 1
+    below = x - 1
+    [above, below]
+twice(x) => scale(scale(x))
+[a, b] = pair(close)
+plot(scale(close), "Default")
+plot(scale(close, 3), "Position")
+plot(scale(by = 4, x = close), "Name")
+plot(a + b, "Tuple")
+plot(twice(close), "Nested")

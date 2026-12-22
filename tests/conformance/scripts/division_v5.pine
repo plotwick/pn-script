@@ -1,0 +1,13 @@
+// Two constant integers: 5 / 2 = 2, with no fraction. The same rule applies to `ten / four`.
+// With a float, 5 / 2.0 = 2.5. An input is not a constant, so 5 / 2 = 2.5 there.
+// bar_index / 2 = 0, 0.5, 1, 1.5, ...
+//@version=5
+indicator("Division")
+ten = 10
+four = 4
+size = input.int(5, "Size")
+plot(5 / 2, "Constants")
+plot(ten / four, "Names")
+plot(5 / 2.0, "Float")
+plot(size / 2, "Input")
+plot(bar_index / 2, "Series")

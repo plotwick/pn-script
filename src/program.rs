@@ -1,0 +1,163 @@
+//! The compiled form of a script. The check pass makes it, and the evaluator runs it.
+//!
+//! A program has only owned data and references to static tables, so it can go to a different
+//! thread.
+
+use barscope_core::Span;
+
+use crate::ast::{BinOp, UnOp};
+use crate::builtins::input::InputInfo;
+use crate::builtins::vars::Var;
+use crate::builtins::{Action, Builtin};
+use crate::output::{Header, OutputInfo};
+use crate::value::Const;
+
+#[derive(Debug)]
+pub(crate) struct Program {
+    pub version: u32,
+    pub header: Header,
+    pub consts: Vec<Const>,
+    pub body: Vec<CStmt>,
+    pub functions: Vec<CFunction>,
+    /// The variables of the global scope, and those of the local blocks in it.
+    pub globals: Vec<SlotInfo>,
+    /// The count of calls in the full script.
+    pub sites: u32,
+    pub inputs: Vec<InputInfo>,
+    pub outputs: Vec<OutputInfo>,
+}
+
+/// One variable.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SlotInfo {
+    /// True if some `[]` reads the variable. Only such a variable keeps its old values.
+    pub has_history: bool,
+}
+
+/// A user function for one list of argument types.
+#[derive(Debug)]
+pub(crate) struct CFunction {
+    /// The parameters are the first slots.
+    pub slots: Vec<SlotInfo>,
+    pub body: Vec<CStmt>,
+    /// The count of calls in the body.
+    pub sites: u32,
+}
+
+/// The place of a variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SlotRef {
+    Global(u32),
+    /// A variable of the current function.
+    Local(u32),
+}
+
+#[derive(Debug)]
+pub(crate) enum CStmt {
+    Set {
+        slot: SlotRef,
+        value: CExpr,
+        /// True for `var`: the statement has an effect only the first time.
+        once: bool,
+    },
+    /// `None` is the name `_`.
+    SetTuple {
+        slots: Vec<Option<SlotRef>>,
+        value: CExpr,
+    },
+    Expr(CExpr),
+    Break,
+    Continue,
+}
+
+pub(crate) type CBlock = Vec<CStmt>;
+
+#[derive(Debug)]
+pub(crate) struct CExpr {
+    pub kind: CKind,
+    pub span: Span,
+}
+
+/// `is_bool` is true for a bool of version 6. Such a value is never `na`, so a missing value is
+/// `false`.
+#[derive(Debug)]
+pub(crate) enum CKind {
+    /// An index in `Program::consts`.
+    Const(u32),
+    Var(&'static Var),
+    Slot(SlotRef),
+    Input(u32),
+    /// A price or a different built-in variable at an earlier bar.
+    VarHistory {
+        var: &'static Var,
+        offset: Box<CExpr>,
+        is_bool: bool,
+    },
+    SlotHistory {
+        slot: SlotRef,
+        offset: Box<CExpr>,
+        is_bool: bool,
+    },
+    /// The history of an expression. Its values go to a slot that has no name.
+    ExprHistory {
+        slot: SlotRef,
+        value: Box<CExpr>,
+        offset: Box<CExpr>,
+        is_bool: bool,
+    },
+    Unary(UnOp, Box<CExpr>),
+    Arithmetic(BinOp, Box<CExpr>, Box<CExpr>),
+    Compare(BinOp, Box<CExpr>, Box<CExpr>),
+    /// `and` or `or`. If it is lazy, it stops at the first operand that decides the result.
+    Logic {
+        op: BinOp,
+        is_lazy: bool,
+        operands: Box<[CExpr; 2]>,
+    },
+    Ternary(Box<[CExpr; 3]>),
+    Tuple(Vec<CExpr>),
+    /// A call of a user function. `child` is the position of the call in its frame.
+    User {
+        function: u32,
+        child: u32,
+        args: Vec<CExpr>,
+    },
+    Builtin {
+        builtin: &'static Builtin,
+        action: Action,
+        child: u32,
+        args: Vec<Option<CExpr>>,
+    },
+    Output {
+        index: u32,
+        args: Vec<Option<CExpr>>,
+    },
+    If {
+        branches: Vec<(CExpr, CBlock)>,
+        other: Option<CBlock>,
+        is_bool: bool,
+    },
+    For {
+        slot: SlotRef,
+        from: Box<CExpr>,
+        to: Box<CExpr>,
+        by: Option<Box<CExpr>>,
+        body: CBlock,
+        is_bool: bool,
+    },
+    While {
+        cond: Box<CExpr>,
+        body: CBlock,
+        is_bool: bool,
+    },
+    Switch {
+        subject: Option<Box<CExpr>>,
+        arms: Vec<(Option<CExpr>, CBlock)>,
+        is_bool: bool,
+    },
+}
+
+const _: () = {
+    const fn is_send_and_sync<T: Send + Sync>() {}
+    is_send_and_sync::<Program>();
+};

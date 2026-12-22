@@ -1,0 +1,14 @@
+// The closes are 10 to 19.
+// open = close - 1, high = close + 1, low = close - 2
+// hl2 = (2 * close - 1) / 2 = close - 0.5
+// hlc3 = (3 * close - 1) / 3 = close - 1 / 3
+// ohlc4 = (4 * close - 2) / 4 = close - 0.5
+// hlcc4 = (4 * close - 1) / 4 = close - 0.25
+//@version=6
+indicator("Prices", overlay = true)
+plot(hl2, "HL2")
+plot(hlc3, "HLC3")
+plot(ohlc4, "OHLC4")
+plot(hlcc4, "HLCC4")
+plot(volume, "Volume")
+plot(syminfo.mintick, "Tick")

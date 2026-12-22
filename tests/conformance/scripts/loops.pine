@@ -1,0 +1,40 @@
+// The closes are 10 to 19.
+// Up: 1 + 2 + 3 + 4 = 10. Down: the loop from 3 to 1 runs 3 times.
+// Step: 0 + 3 + 6 + 9 = 18.
+// Continue and break: 1 + 2 + 4 = 7. The loop skips 3 and stops at 5.
+// While: 1, 2, 4, 8, 16 is the first power of 2 that is more than 10.
+// Value: the last `i * 2` is 5 * 2 = 10.
+// Closes: close + close[1] + close[2] = 3 * close - 3 from bar 2.
+//@version=5
+indicator("Loops")
+up = 0
+for i = 1 to 4
+    up += i
+down = 0
+for i = 3 to 1
+    down += 1
+step = 0
+for i = 0 to 10 by 3
+    step += i
+words = 0
+for i = 1 to 10
+    if i == 3
+        continue
+    if i == 5
+        break
+    words += i
+power = 1
+while power <= 10
+    power *= 2
+value = for i = 1 to 5
+    i * 2
+closes = 0.0
+for i = 0 to 2
+    closes += close[i]
+plot(up, "Up")
+plot(down, "Down")
+plot(step, "Step")
+plot(words, "Words")
+plot(power, "While")
+plot(value, "Value")
+plot(closes, "Closes")

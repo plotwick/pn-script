@@ -1,0 +1,9 @@
+// The closes are 10 to 19.
+// offset = 2 moves each value 2 bars to the right. The closes 18 and 19 go past the last bar.
+// offset = -1 moves each value 1 bar to the left. The close 10 goes past the first bar.
+// show_last = 3 keeps the closes 17, 18, 19.
+//@version=6
+indicator("Moves")
+plot(close, "Right", offset = 2)
+plot(close, "Left", offset = -1)
+plot(close, "Last", show_last = 3)

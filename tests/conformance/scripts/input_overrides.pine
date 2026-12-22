@@ -1,0 +1,14 @@
+// The closes are 10 to 19.
+// The manifest gives new values: 5 + 1.5 = 6.5, close - 1, close * 2.
+// The price is high = close + 1.
+//@version=6
+indicator("Inputs")
+size = input.int(3, "Size", minval = 1)
+extra = input.float(0.5, "Extra", step = 0.1)
+up = input.bool(true, "Up")
+mode = input.string("one", "Mode", options = ["one", "two"])
+price = input.source(close, "Price")
+plot(size + extra, "Numbers")
+plot(up ? close + 1 : close - 1, "Bool")
+plot(mode == "one" ? close : close * 2, "Text")
+plot(price, "Price")

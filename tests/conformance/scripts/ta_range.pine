@@ -1,0 +1,10 @@
+// The closes are 10 to 19.
+// The high is close + 1 and the low is close - 2, so high - low = 3.
+// |high - close[1]| = 2 and |low - close[1]| = 1, so the true range is 3.
+// The variable is na on the first bar, and the function with `true` gives high - low there.
+// The average of a value that is always 3 is 3, from bar 2.
+//@version=5
+indicator("Range")
+plot(ta.tr, "Variable")
+plot(ta.tr(true), "Function")
+plot(ta.atr(3), "ATR")

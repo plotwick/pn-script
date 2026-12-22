@@ -1,0 +1,19 @@
+// The closes are 10 to 19.
+// The function runs on the even bars only, and `a` gets the closes 10, 12, 14, 16, 18.
+// `a[1]` is the last value that `a` had at the bar before. That is the value from 2 bars back:
+// na, 10, 12, 14, 16 at bars 0, 2, 4, 6, 8.
+// `a[2]` is the last value at 2 bars back. The function ran there, so the result is the same.
+// `a[3]` at bar 4 is the last value at bar 1, which came from bar 0: na, na, 10, 12, 14.
+//@version=6
+indicator("History in a function")
+back(a, n) => a[n]
+float one = na
+float two = na
+float three = na
+if bar_index % 2 == 0
+    one := back(close, 1)
+    two := back(close, 2)
+    three := back(close, 3)
+plot(one, "One")
+plot(two, "Two")
+plot(three, "Three")

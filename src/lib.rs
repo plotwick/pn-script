@@ -1,0 +1,23 @@
+//! Compiles and runs TradingView Pine Script indicators of version 5 and version 6.
+//!
+//! The behavior comes from the public user manual and the public reference manual. This crate has
+//! no source code of TradingView and no community script.
+//!
+//! The layers are the lexer, the parser, the check pass, and the evaluator. `PineEngine` connects
+//! them.
+
+pub mod ast;
+mod builtins;
+mod check;
+mod engine;
+mod eval;
+mod lexer;
+mod output;
+mod parser;
+mod program;
+pub mod token;
+mod value;
+
+pub use engine::PineEngine;
+pub use lexer::{lex, version};
+pub use parser::parse;

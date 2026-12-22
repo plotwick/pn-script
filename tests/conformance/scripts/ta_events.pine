@@ -1,0 +1,12 @@
+// The closes are 10 to 19.
+// close % 4 == 0 is true for 12 at bar 2 and for 16 at bar 6.
+// The value of the latest event is 12 and then 16. The event before the latest one is 12, from bar 6.
+// The bars since the event are 0, 1, 2, 3, and then 0 again.
+// cum(1) counts the bars.
+//@version=5
+indicator("Events")
+event = close % 4 == 0
+plot(ta.valuewhen(event, close, 0), "Latest")
+plot(ta.valuewhen(event, close, 1), "Before")
+plot(ta.barssince(event), "Bars")
+plot(ta.cum(1), "Count")

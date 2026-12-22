@@ -1,0 +1,13 @@
+// The first 6 bars are on Monday, 2025-01-06, from 9:30 to 9:55 in New York. The other 6 bars are at
+// the same hours on Tuesday, 2025-01-07. Sunday is 1, so Monday is 2.
+// New York is 5 hours behind UTC in January: 9 + 5 = 14.
+//@version=5
+indicator("Dates")
+plot(year * 100 + month, "Month")
+plot(dayofmonth, "Day")
+plot(dayofweek, "Weekday")
+plot(dayofweek == dayofweek.monday ? 1 : 0, "Monday")
+plot(hour, "Hour")
+plot(minute, "Minute")
+plot(hour(time, "UTC"), "UTC hour")
+plot(weekofyear, "Week")

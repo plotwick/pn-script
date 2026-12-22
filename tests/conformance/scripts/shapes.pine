@@ -1,0 +1,11 @@
+// The closes are 10 to 19.
+// A shape is 1 where the condition is true: the closes 15 to 19.
+// With location.absolute, the value is the price: close + 1, with na for the closes 10 to 14.
+//@version=6
+indicator("Shapes", overlay = true)
+up = close > 14
+plotshape(up, "Up", style = shape.triangleup, location = location.belowbar)
+plotshape(up, "Down", style = shape.arrowdown)
+plotshape(up, "Cross")
+plotshape(up ? close + 1 : na, "Price", style = shape.circle, location = location.absolute)
+plotchar(up, "Char", char = "A", location = location.top)

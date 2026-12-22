@@ -1,0 +1,11 @@
+// The closes are 10 to 19.
+// There are 10 bars, so the last index is 9. All bars are complete bars of the past.
+//@version=5
+indicator("Bars")
+plot(bar_index, "Index")
+plot(last_bar_index, "Last index")
+plot(barstate.isfirst ? 1 : 0, "First")
+plot(barstate.islast ? 1 : 0, "Last")
+plot(barstate.isconfirmed and barstate.ishistory and barstate.isnew ? 1 : 0, "Complete")
+plot(barstate.isrealtime ? 1 : 0, "Live")
+plot(last_bar_time == time ? 1 : 0, "Last time")

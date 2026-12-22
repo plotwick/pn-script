@@ -1,0 +1,11 @@
+// The closes are 10 to 19.
+// close goes over 14 at bar 5: 15 > 14, and 14 <= 14 at the bar before.
+// down = 29 - close = 19, 18, 17, 16, 15, 14, 13, ... It goes under 14 at bar 6: 13 < 14, and
+// 14 >= 14 at the bar before.
+// close and down cross at bar 5: 15 > 14, and 14 <= 15 at the bar before.
+//@version=6
+indicator("Cross")
+down = 29 - close
+plot(ta.crossover(close, 14) ? 1 : 0, "Over")
+plot(ta.crossunder(down, 14) ? 1 : 0, "Under")
+plot(ta.cross(close, down) ? 1 : 0, "Cross")

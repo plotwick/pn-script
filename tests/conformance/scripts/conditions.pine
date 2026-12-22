@@ -1,0 +1,25 @@
+// The closes are 10 to 19.
+// Branch: 3 for the closes 10 and 11, 2 for 12 to 14, and 1 for 15 and more.
+// With no `else`, the value is na: close - 14 from bar 5.
+// Switch: 10 is the first arm, 11 to 14 is the second arm, and all others are the default.
+// A number is a condition: bar_index is 0, and thus false, only on the first bar.
+//@version=5
+indicator("Conditions")
+branch = if close > 14
+    1
+else if close > 11
+    2
+else
+    3
+open_end = if close > 14
+    close - 14
+select = switch
+    close == 10 => 100
+    close < 15 =>
+        two = 2
+        two * 100
+    => 300
+plot(branch, "If")
+plot(open_end, "No else")
+plot(select, "Switch")
+plot(bar_index ? 1 : 0, "Number")

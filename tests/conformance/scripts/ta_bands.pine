@@ -1,0 +1,10 @@
+// The closes are 10 to 19.
+// The basis is the average of 3 closes: close - 1.
+// The distances from it are -1, 0, 1: sqrt(2 / 3) = 0.816496580927726. The width is 2 times this.
+//@version=5
+indicator("Bands", overlay = true)
+[basis, upper, lower] = ta.bb(close, 3, 2)
+plot(basis, "Basis")
+plot(upper, "Upper")
+plot(lower, "Lower")
+plot(ta.variance(close, 3), "Variance")

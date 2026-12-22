@@ -1,0 +1,10 @@
+// An input with no title has the name of its variable. A second input with the title "Size" has the
+// name "Size #2".
+// The new values are 7, 20, and 30. The sum of the two sizes is 20 + 30 = 50.
+//@version=6
+indicator("Input names")
+length = input.int(3)
+first = input.int(1, "Size")
+second = input.int(2, "Size")
+plot(length, "Length")
+plot(first + second, "Sizes")

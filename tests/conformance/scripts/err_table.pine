@@ -1,0 +1,5 @@
+// Barscope has no tables. The error is at the call on line 4, after `t = `.
+//@version=6
+indicator("Table")
+t = table.new(position.top_right, 1, 1)
+plot(close)

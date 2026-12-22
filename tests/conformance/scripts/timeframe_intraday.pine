@@ -1,0 +1,8 @@
+// The bars have 5 minutes. The period is "5" in each version.
+// The end of a bar is 5 * 60 * 1000 = 300000 milliseconds after its start.
+//@version=5
+indicator("Time frame")
+plot(timeframe.period == "5" ? 1 : 0, "Period")
+plot(timeframe.multiplier, "Multiplier")
+plot(timeframe.isminutes and timeframe.isintraday ? 1 : 0, "Intraday")
+plot(time_close - time, "Duration")

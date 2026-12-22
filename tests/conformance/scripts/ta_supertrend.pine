@@ -1,0 +1,13 @@
+// The closes are 10 to 19.
+// hl2 = close - 0.5. The true range is 3, so atr(2) is na at bar 0 and then 3.
+// Bar 0: the bands have no value, and nz() gives 0. The direction is 1, so the result is 0.
+// Bar 1: hl2 = 10.5, lower = 7.5, upper = 13.5. atr[1] is na, so the direction is 1: 13.5.
+// Bars 2 and 3: the new upper bands 14.5 and 15.5 are not lower, so 13.5 stays. 12 and 13 are not
+// more than 13.5.
+// Bar 4: 14 > 13.5, so the direction is -1. The lower band is 13.5 - 3 = 10.5.
+// Bars 5 to 9: the lower band rises by 1 on each bar, up to 18.5 - 3 = 15.5.
+//@version=6
+indicator("Supertrend", overlay = true)
+[value, direction] = ta.supertrend(1, 2)
+plot(value, "Value")
+plot(direction, "Direction")

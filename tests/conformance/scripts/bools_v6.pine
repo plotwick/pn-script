@@ -1,0 +1,13 @@
+// The closes are 10 to 19.
+// A bool is never na in version 6.
+// With no `else`, the bool is false for the closes 10 to 14.
+// Before the first bar, the bool is false, so its history is false on bar 0.
+// close > 9 is true on all bars, so its history is true from bar 1.
+//@version=6
+indicator("Bools")
+big = if close > 14
+    true
+high_close = close > 9
+plot(big ? 1 : 0, "No else")
+plot(high_close[1] ? 1 : 0, "History")
+plot(not high_close[1] ? 1 : 0, "Not")

@@ -1,0 +1,12 @@
+// The closes are 10 to 19.
+// stoch: the highest high is close + 1 and the lowest low is close - 2 - 2 = close - 4.
+// 100 * (close - (close - 4)) / ((close + 1) - (close - 4)) = 100 * 4 / 5 = 80
+// dev: the distances from the average are 1, 0, 1, and their mean is 2 / 3.
+// cci: (close - (close - 1)) / (0.015 * 2 / 3) = 1 / 0.01 = 100
+// rsi: there is no fall, so the result is 100 from bar 3.
+//@version=6
+indicator("Oscillators")
+plot(ta.stoch(close, high, low, 3), "Stoch")
+plot(ta.dev(close, 3), "Deviation")
+plot(ta.cci(close, 3), "CCI")
+plot(ta.rsi(close, 3), "RSI")

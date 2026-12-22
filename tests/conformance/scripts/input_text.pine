@@ -1,0 +1,10 @@
+// The time frame has the default "D" with 1 character. The new symbol "ABC" has 3 characters.
+// The new color #0A0B0C has the parts 10, 11, 12, and their sum is 33.
+//@version=6
+indicator("Text inputs")
+frame = input.timeframe("D", "Frame")
+symbol = input.symbol("X", "Symbol")
+paint = input.color(color.red, "Paint")
+plot(str.length(frame), "Frame")
+plot(str.length(symbol), "Symbol")
+plot(color.r(paint) + color.g(paint) + color.b(paint), "Paint")

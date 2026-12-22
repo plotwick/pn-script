@@ -1,0 +1,6 @@
+// The closes are 10 to 19.
+// The average runs only on the bars with an even close, so its values are 10, 12, 14, 16, 18.
+// (10 + 12) / 2 = 11, (12 + 14) / 2 = 13, (14 + 16) / 2 = 15, (16 + 18) / 2 = 17
+//@version=5
+indicator("Branch")
+plot(close % 2 == 0 ? ta.sma(close, 2) : na, "Even")

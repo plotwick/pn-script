@@ -1,0 +1,13 @@
+// The closes are 10 to 19.
+// close[1] is the close of the bar before. There is no bar 20 bars back.
+// close - open = 1 on each bar, so its history is 1 from bar 1.
+// double = 20, 22, 24, ..., so double[2] = 20, 22, ... from bar 2.
+// The offset can change: close[bar_index] is always the first close, 10.
+//@version=5
+indicator("History")
+double = close * 2
+plot(close[1], "One")
+plot(close[20], "Twenty")
+plot((close - open)[1], "Expression")
+plot(double[2], "Variable")
+plot(close[bar_index], "First")

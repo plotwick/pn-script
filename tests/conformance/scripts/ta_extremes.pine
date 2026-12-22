@@ -1,0 +1,10 @@
+// The closes are 10 to 19.
+// The high is close + 1 and the low is close - 2.
+// highest(3) is the high of the current bar. lowest(3) is the low of 2 bars before: close - 4.
+// The highest close is 0 bars back, and the lowest close is 2 bars back.
+//@version=6
+indicator("Extremes")
+plot(ta.highest(3), "Highest")
+plot(ta.lowest(3), "Lowest")
+plot(ta.highestbars(close, 3), "Highest bars")
+plot(ta.lowestbars(close, 3), "Lowest bars")

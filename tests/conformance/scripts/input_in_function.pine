@@ -1,0 +1,9 @@
+// The closes are 10 to 19.
+// One input goes to two functions. The new value is 2:
+// the average is close - 0.5 from bar 1, and the change is 2 from bar 2.
+//@version=5
+indicator("One input")
+length = input.int(9, "Length")
+average(source, n) => ta.sma(source, n)
+plot(average(close, length), "Average")
+plot(ta.change(close, length), "Change")

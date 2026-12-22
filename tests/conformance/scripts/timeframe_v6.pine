@@ -1,0 +1,5 @@
+// The bars are daily. The period is "1D", with 2 characters.
+//@version=6
+indicator("Time frame")
+plot(timeframe.period == "1D" ? 1 : 0, "Period")
+plot(str.length(timeframe.period), "Length")

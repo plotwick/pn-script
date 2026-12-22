@@ -1,0 +1,11 @@
+// Version 6 calculates the limit again before each iteration.
+// The limit is 4 after the first iteration and 5 after the second one. The loop runs for 1 to 5.
+//@version=6
+indicator("Loop limit")
+limit = 3
+count = 0
+for i = 1 to limit
+    count += 1
+    if limit < 5
+        limit += 1
+plot(count, "Count")

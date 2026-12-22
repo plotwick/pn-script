@@ -1,0 +1,19 @@
+// sqrt(16) = 4, pow(2, 10) = 1024, exp(0) = 1, log(e) = 1, log10(1000) = 3
+// sin(90 degrees) = 1, cos(0) = 1, tan(0) = 0
+// asin(1) = 90 degrees, acos(1) = 0, atan(1) = 45 degrees
+// The square root of a negative number is na. phi - rphi = 1
+//@version=6
+indicator("Functions")
+plot(math.sqrt(16), "Sqrt")
+plot(math.pow(2, 10), "Pow")
+plot(math.exp(0), "Exp")
+plot(math.log(math.e), "Log")
+plot(math.log10(1000), "Log10")
+plot(math.sin(math.toradians(90)), "Sin")
+plot(math.cos(0) + math.tan(0), "Cos and tan")
+plot(math.todegrees(math.asin(1)), "Asin")
+plot(math.acos(1), "Acos")
+plot(math.todegrees(math.atan(1)), "Atan")
+plot(math.sqrt(10 - close), "Negative")
+plot(math.phi - math.rphi, "Phi")
+plot(math.pi, "Pi")

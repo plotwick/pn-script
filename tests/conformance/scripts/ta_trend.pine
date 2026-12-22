@@ -1,0 +1,9 @@
+// The closes are 10 to 19.
+// rising(2) needs 2 values before the current one, so it starts at bar 2. No close falls.
+// The closes are on a line, so the regression gives the close, and close - 1 for the offset 1.
+//@version=6
+indicator("Trend")
+plot(ta.rising(close, 2) ? 1 : 0, "Rising")
+plot(ta.falling(close, 2) ? 1 : 0, "Falling")
+plot(ta.linreg(close, 3, 0), "Line")
+plot(ta.linreg(close, 3, 1), "Offset")

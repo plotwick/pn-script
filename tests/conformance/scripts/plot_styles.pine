@@ -1,0 +1,12 @@
+// The closes are 10 to 19.
+// The styles do not change the values. A plot with no title has the name "Plot" or "Plot #2".
+// A level has the same value on all bars.
+// The plot "Gaps" has no color, and thus no value, for the closes 10 to 14.
+//@version=5
+indicator("Styles", overlay = true)
+plot(close)
+plot(close, style = plot.style_circles, linewidth = 3)
+plot(close, "Columns", style = plot.style_columns)
+plot(close, "Step", style = plot.style_stepline)
+plot(close, "Gaps", color = close > 14 ? color.green : na)
+hline(50, "Level", linestyle = hline.style_dotted)

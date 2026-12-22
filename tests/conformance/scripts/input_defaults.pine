@@ -1,0 +1,16 @@
+// The closes are 10 to 19.
+// Each input keeps its default: 3 + 0.5 = 3.5, close + 1, and close * 1.
+// `input` finds the type from the default: 2, and the price hl2 = close - 0.5.
+//@version=5
+indicator("Inputs")
+size = input.int(3, "Size", minval = 1)
+extra = input.float(0.5, "Extra", step = 0.1)
+up = input.bool(true, "Up")
+mode = input.string("one", "Mode", options = ["one", "two"])
+any_number = input(2, "Any number")
+any_price = input(hl2, "Any price")
+plot(size + extra, "Numbers")
+plot(up ? close + 1 : close - 1, "Bool")
+plot(mode == "one" ? close : close * 2, "Text")
+plot(any_number, "Any number")
+plot(any_price, "Any price")

@@ -1,0 +1,14 @@
+// The closes are 10 to 19.
+// Version 5 calculates both operands, so count() runs on each bar: 1, 2, 3, ...
+// and: close > 14 starts at bar 5, and count() is 6 there. The result is true from bar 5.
+// or: count() > 3 starts at bar 3. The result is true from bar 3.
+//@version=5
+indicator("Logic")
+count() =>
+    var n = 0
+    n += 1
+    n
+both = close > 14 and count() > 3
+one = close > 14 or count() > 3
+plot(both ? 1 : 0, "And")
+plot(one ? 1 : 0, "Or")

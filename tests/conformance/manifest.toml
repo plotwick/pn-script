@@ -1,0 +1,606 @@
+# The cases of the conformance suite.
+#
+# `path` and `bars` are relative to this folder. A case counts for each area in `areas`.
+# Each script starts with the calculation of its expected values.
+
+[[script]]
+path = "scripts/ta_sma_basic.pine"
+areas = ["v5", "ta", "input"]
+bars = "bars/ten.csv"
+inputs = { "Length" = 3 }
+[script.expect]
+pane = "lower"
+[script.expect.plots]
+"SMA" = [nan, nan, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+[script.expect.styles]
+"SMA" = "Line"
+
+[[script]]
+path = "scripts/division_v5.pine"
+areas = ["v5", "math"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Constants" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+"Names" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+"Float" = [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5]
+"Input" = [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5]
+"Series" = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5]
+
+[[script]]
+path = "scripts/division_v6.pine"
+areas = ["v6", "math"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Constants" = [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5]
+"Names" = [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5]
+"Float" = [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5]
+"Input" = [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5]
+"Series" = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5]
+
+[[script]]
+path = "scripts/logic_v5.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"And" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Or" = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/logic_v6.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"And" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]
+"Or" = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/timeframe_v5.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Period" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Length" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Multiplier" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Daily" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Other" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+[[script]]
+path = "scripts/timeframe_v6.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Period" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Length" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+
+[[script]]
+path = "scripts/timeframe_intraday.pine"
+areas = ["v5"]
+bars = "bars/intraday.csv"
+timeframe = "5m"
+[script.expect.plots]
+"Period" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Multiplier" = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+"Intraday" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Duration" = [300000.0, 300000.0, 300000.0, 300000.0, 300000.0, 300000.0, 300000.0, 300000.0, 300000.0, 300000.0, 300000.0, 300000.0]
+
+[[script]]
+path = "scripts/history.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"One" = [nan, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+"Twenty" = [nan, nan, nan, nan, nan, nan, nan, nan, nan, nan]
+"Expression" = [nan, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Variable" = [nan, nan, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0]
+"First" = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+
+[[script]]
+path = "scripts/var_state.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Var" = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+"Plain" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"First call" = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+"Second call" = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0]
+
+[[script]]
+path = "scripts/history_in_function.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"One" = [nan, nan, 10.0, nan, 12.0, nan, 14.0, nan, 16.0, nan]
+"Two" = [nan, nan, 10.0, nan, 12.0, nan, 14.0, nan, 16.0, nan]
+"Three" = [nan, nan, nan, nan, 10.0, nan, 12.0, nan, 14.0, nan]
+
+[[script]]
+path = "scripts/ta_in_branch.pine"
+areas = ["v5", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Even" = [nan, nan, 11.0, nan, 13.0, nan, 15.0, nan, 17.0, nan]
+
+[[script]]
+path = "scripts/conditions.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"If" = [3.0, 3.0, 2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"No else" = [nan, nan, nan, nan, nan, 1.0, 2.0, 3.0, 4.0, 5.0]
+"Switch" = [100.0, 200.0, 200.0, 200.0, 200.0, 300.0, 300.0, 300.0, 300.0, 300.0]
+"Number" = [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/bools_v6.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"No else" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"History" = [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Not" = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+[[script]]
+path = "scripts/loops.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Up" = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+"Down" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Step" = [18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0]
+"Words" = [7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0]
+"While" = [16.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0]
+"Value" = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+"Closes" = [nan, nan, 33.0, 36.0, 39.0, 42.0, 45.0, 48.0, 51.0, 54.0]
+
+[[script]]
+path = "scripts/loop_limit_v5.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Count" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+
+[[script]]
+path = "scripts/loop_limit_v6.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Count" = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+
+[[script]]
+path = "scripts/functions.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Default" = [20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0]
+"Position" = [30.0, 33.0, 36.0, 39.0, 42.0, 45.0, 48.0, 51.0, 54.0, 57.0]
+"Name" = [40.0, 44.0, 48.0, 52.0, 56.0, 60.0, 64.0, 68.0, 72.0, 76.0]
+"Tuple" = [20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0]
+"Nested" = [40.0, 44.0, 48.0, 52.0, 56.0, 60.0, 64.0, 68.0, 72.0, 76.0]
+
+[[script]]
+path = "scripts/wrapped_lines.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect]
+pane = "upper"
+[script.expect.plots]
+"Sum" = [13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0]
+"Total" = [6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0]
+"Comma" = [11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0, 11.0]
+
+[[script]]
+path = "scripts/input_defaults.pine"
+areas = ["v5", "input"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Numbers" = [3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5]
+"Bool" = [11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0]
+"Text" = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Any number" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+"Any price" = [9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5]
+
+[[script]]
+path = "scripts/input_overrides.pine"
+areas = ["v6", "input"]
+bars = "bars/ten.csv"
+inputs = { "Size" = 5, "Extra" = 1.5, "Up" = false, "Mode" = "two", "Price" = "high" }
+[script.expect.plots]
+"Numbers" = [6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5]
+"Bool" = [9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+"Text" = [20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0, 34.0, 36.0, 38.0]
+"Price" = [11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0]
+
+[[script]]
+path = "scripts/input_names.pine"
+areas = ["v6", "input"]
+bars = "bars/ten.csv"
+inputs = { "length" = 7, "Size" = 20, "Size #2" = 30 }
+[script.expect.plots]
+"Length" = [7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0]
+"Sizes" = [50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0]
+
+[[script]]
+path = "scripts/input_in_function.pine"
+areas = ["v5", "input", "ta"]
+bars = "bars/ten.csv"
+inputs = { "Length" = 2 }
+[script.expect.plots]
+"Average" = [nan, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5]
+"Change" = [nan, nan, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+
+[[script]]
+path = "scripts/input_text.pine"
+areas = ["v6", "input"]
+bars = "bars/ten.csv"
+inputs = { "Symbol" = "ABC", "Paint" = "#0A0B0C" }
+[script.expect.plots]
+"Frame" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Symbol" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Paint" = [33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0]
+
+[[script]]
+path = "scripts/math_basic.pine"
+areas = ["v5", "math"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Abs" = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+"Max" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+"Min" = [10.0, 11.0, 12.0, 13.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0]
+"Avg" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Sign" = [1.0, 1.0, 1.0, 1.0, 0.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+
+[[script]]
+path = "scripts/math_rounding.pine"
+areas = ["v6", "math"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Up" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Down" = [-2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0]
+"Decimals" = [1.23, 1.23, 1.23, 1.23, 1.23, 1.23, 1.23, 1.23, 1.23, 1.23]
+"Floor" = [-2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0]
+"Ceil" = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+"Tick" = [1.24, 1.24, 1.24, 1.24, 1.24, 1.24, 1.24, 1.24, 1.24, 1.24]
+"Remainder" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+"Equal" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/math_functions.pine"
+areas = ["v6", "math"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Sqrt" = [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0]
+"Pow" = [1024.0, 1024.0, 1024.0, 1024.0, 1024.0, 1024.0, 1024.0, 1024.0, 1024.0, 1024.0]
+"Exp" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Log" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Log10" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Sin" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Cos and tan" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Asin" = [90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0, 90.0]
+"Acos" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Atan" = [45.0, 45.0, 45.0, 45.0, 45.0, 45.0, 45.0, 45.0, 45.0, 45.0]
+"Negative" = [0.0, nan, nan, nan, nan, nan, nan, nan, nan, nan]
+"Phi" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Pi" = [3.141592653589793, 3.141592653589793, 3.141592653589793, 3.141592653589793, 3.141592653589793, 3.141592653589793, 3.141592653589793, 3.141592653589793, 3.141592653589793, 3.141592653589793]
+
+[[script]]
+path = "scripts/math_sum.pine"
+areas = ["v5", "math"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Sum" = [nan, nan, 33.0, 36.0, 39.0, 42.0, 45.0, 48.0, 51.0, 54.0]
+"Gap" = [nan, 21.0, 21.0, 24.0, 27.0, 29.0, 31.0, 33.0, 35.0, 37.0]
+
+[[script]]
+path = "scripts/ta_ema.pine"
+areas = ["v6", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"EMA" = [10.0, 10.5, 11.25, 12.125, 13.0625, 14.03125, 15.015625, 16.0078125, 17.00390625, 18.001953125]
+
+[[script]]
+path = "scripts/ta_weighted.pine"
+areas = ["v5", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"WMA" = [nan, nan, 11.333333333333334, 12.333333333333334, 13.333333333333334, 14.333333333333334, 15.333333333333334, 16.333333333333332, 17.333333333333332, 18.333333333333332]
+"VWMA" = [nan, 10.666666666666666, 11.6, 12.571428571428571, 13.555555555555555, 14.545454545454545, 15.538461538461538, 16.533333333333335, 17.529411764705884, 18.526315789473685]
+"HMA" = [nan, nan, nan, nan, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+
+[[script]]
+path = "scripts/ta_extremes.pine"
+areas = ["v6", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Highest" = [nan, nan, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0]
+"Lowest" = [nan, nan, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0]
+"Highest bars" = [nan, nan, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Lowest bars" = [nan, nan, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0]
+
+[[script]]
+path = "scripts/ta_change.pine"
+areas = ["v5", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"One" = [nan, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Three" = [nan, nan, nan, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Momentum" = [nan, nan, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+"Rate" = [nan, nan, 20.0, 18.181818181818183, 16.666666666666668, 15.384615384615385, 14.285714285714286, 13.333333333333334, 12.5, 11.764705882352942]
+"Bool" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+
+[[script]]
+path = "scripts/ta_cross.pine"
+areas = ["v6", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Over" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+"Under" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+"Cross" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+
+[[script]]
+path = "scripts/ta_range.pine"
+areas = ["v5", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Variable" = [nan, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Function" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"ATR" = [nan, nan, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+
+[[script]]
+path = "scripts/ta_macd.pine"
+areas = ["v6", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Line" = [0.0, 0.5, 0.75, 0.875, 0.9375, 0.96875, 0.984375, 0.9921875, 0.99609375, 0.998046875]
+"Signal" = [0.0, 0.25, 0.5, 0.6875, 0.8125, 0.890625, 0.9375, 0.96484375, 0.98046875, 0.9892578125]
+"Histogram" = [0.0, 0.25, 0.25, 0.1875, 0.125, 0.078125, 0.046875, 0.02734375, 0.015625, 0.0087890625]
+[script.expect.styles]
+"Line" = "Line"
+"Histogram" = "Histogram"
+
+[[script]]
+path = "scripts/ta_bands.pine"
+areas = ["v5", "ta"]
+bars = "bars/ten.csv"
+[script.expect]
+pane = "upper"
+[script.expect.plots]
+"Basis" = [nan, nan, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+"Upper" = [nan, nan, 12.632993161855453, 13.632993161855453, 14.632993161855453, 15.632993161855453, 16.632993161855453, 17.632993161855453, 18.632993161855453, 19.632993161855453]
+"Lower" = [nan, nan, 9.367006838144547, 10.367006838144547, 11.367006838144547, 12.367006838144547, 13.367006838144547, 14.367006838144547, 15.367006838144547, 16.367006838144547]
+"Variance" = [nan, nan, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666]
+
+[[script]]
+path = "scripts/ta_oscillators.pine"
+areas = ["v6", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Stoch" = [nan, nan, 80.0, 80.0, 80.0, 80.0, 80.0, 80.0, 80.0, 80.0]
+"Deviation" = [nan, nan, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666, 0.6666666666666666]
+"CCI" = [nan, nan, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]
+"RSI" = [nan, nan, nan, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]
+
+[[script]]
+path = "scripts/ta_events.pine"
+areas = ["v5", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Latest" = [nan, nan, 12.0, 12.0, 12.0, 12.0, 16.0, 16.0, 16.0, 16.0]
+"Before" = [nan, nan, nan, nan, nan, nan, 12.0, 12.0, 12.0, 12.0]
+"Bars" = [nan, nan, 0.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0]
+"Count" = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+
+[[script]]
+path = "scripts/ta_trend.pine"
+areas = ["v6", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Rising" = [0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Falling" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Line" = [nan, nan, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Offset" = [nan, nan, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+
+[[script]]
+path = "scripts/ta_pivots.pine"
+areas = ["v5", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Low" = [nan, nan, nan, nan, nan, nan, 0.0, nan, nan, nan]
+"High" = [nan, nan, nan, nan, nan, nan, nan, 4.0, nan, nan]
+
+[[script]]
+path = "scripts/ta_supertrend.pine"
+areas = ["v6", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Value" = [0.0, 13.5, 13.5, 13.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5]
+"Direction" = [1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+
+[[script]]
+path = "scripts/ta_dmi.pine"
+areas = ["v6", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Plus" = [nan, nan, nan, 33.333333333333336, 33.333333333333336, 33.333333333333336, 33.333333333333336, 33.333333333333336, 33.333333333333336, 33.333333333333336]
+"Minus" = [nan, nan, nan, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"ADX" = [nan, nan, nan, nan, nan, 100.0, 100.0, 100.0, 100.0, 100.0]
+
+[[script]]
+path = "scripts/ta_volume.pine"
+areas = ["v5", "ta"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"OBV" = [nan, 200.0, 500.0, 900.0, 1400.0, 2000.0, 2700.0, 3500.0, 4400.0, 5400.0]
+"MFI" = [nan, nan, 87.17948717948718, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]
+
+[[script]]
+path = "scripts/ta_vwap.pine"
+areas = ["v6", "ta"]
+bars = "bars/intraday.csv"
+timeframe = "5m"
+[script.expect.plots]
+"Variable" = [100.0, 100.5, 101.0, 101.5, 102.0, 102.5, 110.0, 110.5, 111.0, 111.5, 112.0, 112.5]
+"Day" = [100.0, 100.5, 101.0, 101.5, 102.0, 102.5, 110.0, 110.5, 111.0, 111.5, 112.0, 112.5]
+"Anchor" = [100.0, 100.5, 101.0, 103.0, 103.5, 104.0, 110.0, 110.5, 111.0, 113.0, 113.5, 114.0]
+
+[[script]]
+path = "scripts/date_parts.pine"
+areas = ["v5"]
+bars = "bars/intraday.csv"
+timeframe = "5m"
+[script.expect.plots]
+"Month" = [202501.0, 202501.0, 202501.0, 202501.0, 202501.0, 202501.0, 202501.0, 202501.0, 202501.0, 202501.0, 202501.0, 202501.0]
+"Day" = [6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0]
+"Weekday" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Monday" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Hour" = [9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0]
+"Minute" = [30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0]
+"UTC hour" = [14.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0, 14.0]
+"Week" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+
+[[script]]
+path = "scripts/timestamps.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Minutes" = [0.0, 1440.0, 2880.0, 4320.0, 5760.0, 10080.0, 11520.0, 12960.0, 14400.0, 15840.0]
+"UTC" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"ISO" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Words" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Day 0" = [31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0, 31.0]
+"Day 32" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+
+[[script]]
+path = "scripts/bar_state.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Index" = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+"Last index" = [9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0]
+"First" = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Last" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+"Complete" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Live" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Last time" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+[[script]]
+path = "scripts/prices.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"HL2" = [9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5]
+"HLC3" = [9.666666666666666, 10.666666666666666, 11.666666666666666, 12.666666666666666, 13.666666666666666, 14.666666666666666, 15.666666666666666, 16.666666666666668, 17.666666666666668, 18.666666666666668]
+"OHLC4" = [9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5]
+"HLCC4" = [9.75, 10.75, 11.75, 12.75, 13.75, 14.75, 15.75, 16.75, 17.75, 18.75]
+"Volume" = [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0, 900.0, 1000.0]
+"Tick" = [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01]
+
+[[script]]
+path = "scripts/na_rules.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Zero" = [0.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+"Other" = [-1.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+"Fix" = [10.0, 10.0, 12.0, 12.0, 14.0, 14.0, 16.0, 16.0, 18.0, 18.0]
+"Test" = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Sum" = [nan, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Not equal" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Equal" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+[[script]]
+path = "scripts/strings.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Length" = [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+"Substring" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Contains" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Ends" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Case" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Replace" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Number" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Tick" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Pattern" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Percent" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Format" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Format pattern" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Read" = [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5]
+"Not a number" = [nan, nan, nan, nan, nan, nan, nan, nan, nan, nan]
+
+[[script]]
+path = "scripts/colors.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Red" = [16.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0, 16.0]
+"Green" = [32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0, 32.0]
+"Blue" = [48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0]
+"Transparency" = [40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0]
+"Limit" = [255.0, 255.0, 255.0, 255.0, 255.0, 255.0, 255.0, 255.0, 255.0, 255.0]
+"Gradient" = [502513.0, 502513.0, 502513.0, 502513.0, 502513.0, 502513.0, 502513.0, 502513.0, 502513.0, 502513.0]
+
+[[script]]
+path = "scripts/plot_styles.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect]
+pane = "upper"
+[script.expect.plots]
+"Plot" = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Plot #2" = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Columns" = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Step" = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Gaps" = [nan, nan, nan, nan, nan, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Level" = [50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0]
+[script.expect.styles]
+"Plot" = "Line"
+"Plot #2" = "Points"
+"Columns" = "Histogram"
+"Step" = "Line"
+"Level" = "Line"
+
+[[script]]
+path = "scripts/plot_moves.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Right" = [nan, nan, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0]
+"Left" = [11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, nan]
+"Last" = [nan, nan, nan, nan, nan, nan, nan, 17.0, 18.0, 19.0]
+
+[[script]]
+path = "scripts/shapes.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect]
+pane = "upper"
+[script.expect.plots]
+"Up" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Down" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Cross" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Price" = [nan, nan, nan, nan, nan, 16.0, 17.0, 18.0, 19.0, 20.0]
+"Char" = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+[script.expect.styles]
+"Up" = "BooleanArrowUp"
+"Down" = "BooleanArrowDown"
+"Cross" = "BooleanPoints"
+"Price" = "Points"
+"Char" = "BooleanPoints"
+
+[[script]]
+path = "scripts/err_strategy.pine"
+areas = ["v5"]
+bars = "bars/ten.csv"
+[script.expect.diagnostic]
+code = "Unsupported"
+line = 3
+column = 1
+
+[[script]]
+path = "scripts/err_table.pine"
+areas = ["v6"]
+bars = "bars/ten.csv"
+[script.expect.diagnostic]
+code = "Unsupported"
+line = 4
+column = 5
