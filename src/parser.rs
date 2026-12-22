@@ -539,6 +539,11 @@ impl Parser<'_> {
     }
 }
 
+/// True for a word that can come before the type in a declaration.
+pub(crate) fn is_qualifier(name: &str) -> bool {
+    matches!(name, "const" | "input" | "simple" | "series")
+}
+
 /// Types, and statements that Barscope cannot run.
 impl Parser<'_> {
     /// Reads `[type] name` if `end` is directly after it. If not, the position does not change.
@@ -550,9 +555,8 @@ impl Parser<'_> {
             return Some((None, name));
         }
         let mut pos = first;
-        let is_qualifier =
-            |ident: &Ident| matches!(ident.name.as_str(), "const" | "input" | "simple" | "series");
-        if self.name_at(pos).as_ref().is_some_and(is_qualifier)
+        let first_name = self.name_at(pos);
+        if first_name.is_some_and(|name| is_qualifier(&name.name))
             && self.name_at(pos + 1).is_some()
             && *self.peek_at(pos + 1) != TokenKind::Dot
         {

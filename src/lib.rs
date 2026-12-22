@@ -11,6 +11,7 @@ mod builtins;
 mod check;
 mod engine;
 mod eval;
+mod highlight;
 mod lexer;
 mod objects;
 mod output;
@@ -21,6 +22,8 @@ pub mod security;
 pub mod token;
 mod value;
 
+pub use builtins::vars::source_names;
 pub use engine::PineEngine;
+pub use highlight::highlight;
 pub use lexer::{lex, version};
 pub use parser::parse;

@@ -2301,6 +2301,16 @@ fn named_type(name: &str) -> Option<Ty> {
     })
 }
 
+/// True for a name that a declaration can have as its type. This includes the types that Barscope
+/// cannot use.
+pub(crate) fn is_type_name(name: &str) -> bool {
+    named_type(name).is_some()
+        || matches!(
+            name,
+            "array" | "linefill" | "map" | "matrix" | "polyline" | "table"
+        )
+}
+
 /// The kind of the objects in `line.all`, `label.all`, or `box.all`.
 fn all_objects(name: &str) -> Option<ElemType> {
     let kind = named_type(name.strip_suffix(".all")?)?;

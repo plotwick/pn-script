@@ -282,6 +282,12 @@ const FAMILIES: &[(&str, &[&str])] = &[
     ("alert.freq", &["all", "once_per_bar", "once_per_bar_close"]),
 ];
 
+/// The first part of each family name, for example `hline` of `hline.style`.
+pub fn constant_namespaces() -> impl Iterator<Item = &'static str> {
+    let families = FAMILIES.iter().map(|(family, _)| *family);
+    families.filter_map(|family| family.split('.').next())
+}
+
 pub fn constant(name: &str) -> Option<(Const, Ty)> {
     if let Some(place) = name.strip_prefix("display.") {
         // The places are bits, because a script can add them.

@@ -15,7 +15,7 @@ pub(crate) mod text;
 pub(crate) mod time;
 pub(crate) mod vars;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -509,6 +509,23 @@ const PARTS: &[&str] = &[
     "yloc",
 ];
 
+/// The first parts of all built-in names with a dot, for example `color` of `color.red`.
+static ALL_NAMESPACES: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+    // These namespaces have only constants, so no function and no variable names them.
+    let constants = ["dayofweek", "display", "format"].into_iter();
+    let constants = constants.chain(plot::constant_namespaces());
+    let names = FUNCTIONS.keys().copied().chain(vars::names());
+    let used = names.filter_map(|name| Some(name.split_once('.')?.0));
+    let parts = PARTS.iter().copied().filter(|name| !is_single(name));
+    let others = NAMESPACES.iter().copied().chain(parts);
+    constants.chain(used).chain(others).collect()
+});
+
+/// True for the first part of a built-in name with a dot, also if Barscope has nothing of it.
+pub(crate) fn is_namespace(name: &str) -> bool {
+    ALL_NAMESPACES.contains(name)
+}
+
 /// The feature that a name belongs to, or `None` if Pine Script has no such name.
 ///
 /// The feature is the namespace if Barscope has nothing of it. If not, it is the full name.
@@ -527,4 +544,25 @@ pub(crate) fn unsupported_feature(name: &str) -> Option<String> {
 /// True for a name in `PARTS` that is not a namespace.
 fn is_single(name: &str) -> bool {
     name.starts_with("plot") || matches!(name, "ask" | "bid" | "time_tradingday" | "timenow")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_name_with_a_dot_has_a_namespace() {
+        let names = vars::names().chain(FUNCTIONS.keys().copied());
+        for name in names {
+            if let Some((namespace, _)) = name.split_once('.') {
+                assert!(is_namespace(namespace), "{name}");
+            }
+        }
+        for name in ["color", "dayofweek", "display", "format", "shape", "table"] {
+            assert!(is_namespace(name), "{name}");
+        }
+        for name in ["close", "bid", "plotbar", "point", "abovebar", ""] {
+            assert!(!is_namespace(name), "{name}");
+        }
+    }
 }

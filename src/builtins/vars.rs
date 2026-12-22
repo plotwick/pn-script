@@ -220,6 +220,17 @@ pub fn find(name: &str) -> Option<&'static Var> {
     VARS.iter().find(|var| var.name == name)
 }
 
+/// The names of the prices that an input can select, for example `close`.
+pub fn source_names() -> impl Iterator<Item = &'static str> {
+    let sources = VARS.iter().filter(|var| var.is_source);
+    sources.map(|var| var.name)
+}
+
+/// The names of all variables, for example `close` and `barstate.islast`.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    VARS.iter().map(|var| var.name)
+}
+
 const ANY: &[Param] = &[Param::new("x", Kind::Any)];
 const NUM: &[Param] = &[Param::new("x", Kind::Num)];
 const LINE: &[Param] = &[Param::new("x", Kind::Elem(ElemType::Line))];
