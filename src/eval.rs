@@ -5,11 +5,13 @@
 use barscope_core::{DataContext, DiagnosticCode, InputValues, Span, StudyOutput};
 
 use crate::ast::{BinOp, UnOp};
+use crate::builtins::array::{Access, ArrayData};
 use crate::builtins::input::{Setting, resolve};
 use crate::builtins::plot::OutputFn;
 use crate::builtins::vars::{Env, Market};
 use crate::builtins::{Action, Args, Builtin, Cx, Fault, State};
 use crate::check::{MAX_STACK, stack_address};
+use crate::objects::ObjectStore;
 use crate::output::{self, Column};
 use crate::program::*;
 use crate::value::{Value, arithmetic, compare, text_limit};
@@ -119,6 +121,7 @@ pub(crate) struct Instance<'a> {
     globals: Vec<Slot>,
     root: Frame,
     columns: Vec<Column>,
+    objects: ObjectStore,
     /// The position of the color argument of each output.
     colors: Vec<Option<usize>>,
     /// Loop iterations at the current bar.
@@ -137,8 +140,15 @@ pub(crate) fn run(
     let market = Market::new(data.primary(), data.tick_size(), program.version);
     let mut instance = Instance::new(program, &market, inputs)?;
     instance.run_all()?;
-    let Instance { columns, .. } = instance;
-    Ok(output::study(&program.header, &program.outputs, columns))
+    let Instance {
+        columns, objects, ..
+    } = instance;
+    Ok(output::study(
+        &program.header,
+        &program.outputs,
+        columns,
+        &objects,
+    ))
 }
 
 impl<'a> Instance<'a> {
@@ -172,6 +182,7 @@ impl<'a> Instance<'a> {
             globals: program.globals.iter().map(Slot::new).collect(),
             root: Frame::new(&[], program.sites),
             columns: columns.collect(),
+            objects: ObjectStore::new(program.header.limits),
             colors: colors.collect(),
             iterations: 0,
             steps: 0,
@@ -278,7 +289,11 @@ impl<'a> Instance<'a> {
 fn is_structure(expr: &CExpr) -> bool {
     matches!(
         expr.kind,
-        CKind::If { .. } | CKind::For { .. } | CKind::While { .. } | CKind::Switch { .. }
+        CKind::If { .. }
+            | CKind::For { .. }
+            | CKind::ForIn { .. }
+            | CKind::While { .. }
+            | CKind::Switch { .. }
     )
 }
 
@@ -370,15 +385,29 @@ impl<'a> Instance<'a> {
                 action,
                 child,
                 args,
-            } => self.builtin_call(frame, builtin, *action, *child, args, expr.span),
+            } => {
+                let values = self.args(frame, args)?;
+                self.builtin_call(frame, builtin, *action, *child, &values, expr.span)
+            }
+            CKind::AllObjects(kind) => {
+                let items = self.objects.all(*kind);
+                self.steps += items.len() as u64;
+                match ArrayData::new(&self.market.heap, *kind, Access::ReadOnly, items) {
+                    Ok(array) => Ok(Value::Array(array)),
+                    Err(fault) => self.error(fault, expr.span),
+                }
+            }
+            CKind::Method { .. } => self.method_call(frame, expr),
             CKind::Output { index, args } => self.output(frame, *index, args),
             // `block` runs a structure that is a statement. This one is a value.
-            CKind::If { .. } | CKind::For { .. } | CKind::While { .. } | CKind::Switch { .. } => {
-                Ok(match self.structure(frame, expr)? {
-                    Flow::Next(value) => value,
-                    Flow::Break | Flow::Continue => Value::Na,
-                })
-            }
+            CKind::If { .. }
+            | CKind::For { .. }
+            | CKind::ForIn { .. }
+            | CKind::While { .. }
+            | CKind::Switch { .. } => Ok(match self.structure(frame, expr)? {
+                Flow::Next(value) => value,
+                Flow::Break | Flow::Continue => Value::Na,
+            }),
         }
     }
 
@@ -503,10 +532,9 @@ impl<'a> Instance<'a> {
         builtin: &'static Builtin,
         action: Action,
         child: u32,
-        args: &'a [Option<CExpr>],
+        values: &[Option<Value>],
         span: Span,
     ) -> EvalResult<Value> {
-        let values = self.args(frame, args)?;
         let place = &mut frame.children[child as usize];
         if !matches!(place, Child::Builtin(_)) {
             *place = Child::Builtin(Box::default());
@@ -517,10 +545,11 @@ impl<'a> Instance<'a> {
         let mut cx = Cx::new(self.env(), state);
         let args = Args {
             name: builtin.name,
-            values: &values,
+            values,
         };
         let result = match action {
             Action::Pure(run) | Action::Series(run) => run(&mut cx, &args),
+            Action::Object(run) => run(&mut self.objects, &mut cx, &args),
             Action::Average(run) => args
                 .length(1)
                 .map(|length| Value::num(run(&mut cx, args.num(0), length))),
@@ -533,6 +562,50 @@ impl<'a> Instance<'a> {
             Ok(value) => Ok(value),
             Err(fault) => self.error(fault, span),
         }
+    }
+
+    /// Runs a method of a value whose type was not known before the run.
+    #[inline(never)]
+    fn method_call(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Value> {
+        let CKind::Method {
+            name,
+            methods,
+            child,
+            args,
+        } = &expr.kind
+        else {
+            return Ok(Value::Na);
+        };
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            values.push(self.eval(frame, arg)?);
+        }
+        let family = match &values[0] {
+            Value::Array(_) => "array",
+            Value::Line(_) => "line",
+            Value::Label(_) => "label",
+            Value::Box(_) => "box",
+            // A function of an object does nothing with `na`. An array function gives an error.
+            Value::Na if methods.iter().any(|method| method.family != "array") => {
+                return Ok(Value::Na);
+            }
+            Value::Na => "array",
+            other => {
+                let message = format!("{} has no methods", other.ty().with_article());
+                return self.error(message, args[0].span);
+            }
+        };
+        let Some(method) = methods.iter().find(|method| method.family == family) else {
+            let found = values[0].ty().with_article();
+            return self.error(format!("{found} has no method '{name}'"), args[0].span);
+        };
+        let builtin = method.builtin;
+        let mut placed = vec![None; builtin.params.len().max(values.len())];
+        for (value, position) in values.into_iter().zip(&method.positions) {
+            // The first of two arguments for the same parameter wins, as in the check pass.
+            placed[*position].get_or_insert(value);
+        }
+        self.builtin_call(frame, builtin, builtin.action, *child, &placed, expr.span)
     }
 
     fn args(
@@ -654,6 +727,7 @@ impl<'a> Instance<'a> {
                 Ok(Flow::Next(last))
             }
             CKind::For { .. } => self.for_loop(frame, expr),
+            CKind::ForIn { .. } => self.for_in(frame, expr),
             _ => Ok(Flow::Next(Value::Na)),
         }
     }
@@ -708,6 +782,48 @@ impl<'a> Instance<'a> {
             // version 6, section "for loop boundaries").
             if self.program.version >= 6 {
                 end = self.eval(frame, to)?;
+            }
+        }
+        Ok(Flow::Next(last))
+    }
+
+    fn for_in(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Flow> {
+        let CKind::ForIn {
+            index,
+            item,
+            iter,
+            body,
+            is_bool,
+        } = &expr.kind
+        else {
+            return Ok(Flow::Next(Value::Na));
+        };
+        let array = match self.eval(frame, iter)? {
+            Value::Array(array) => array,
+            other => {
+                let found = other.ty().with_article();
+                let message =
+                    format!("a 'for ... in' loop needs an array, but this value is {found}");
+                return self.error(message, iter.span);
+            }
+        };
+        let mut last = missing(*is_bool);
+        for position in 0.. {
+            // The body can change the size of the array, and the loop uses the new size (user
+            // manual, page "Loops", section "for...in loops").
+            let value = array.borrow().items().get(position).cloned();
+            let Some(value) = value else {
+                break;
+            };
+            self.iterate(expr.span)?;
+            if let Some(index) = index {
+                self.set(frame, *index, Value::Int(position as i64));
+            }
+            self.set(frame, *item, value);
+            match self.block(frame, body)? {
+                Flow::Next(value) => last = value,
+                Flow::Break => break,
+                Flow::Continue => {}
             }
         }
         Ok(Flow::Next(last))

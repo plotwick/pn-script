@@ -1,0 +1,18 @@
+// All lines are from bar 0 to bar 5. The setters change the second line and the third line.
+// An arrow is a plain line in Barscope.
+//@version=6
+indicator("Line styles", overlay = true)
+if bar_index == 5
+    line.new(0, 10, 5, 15, extend = extend.right, color = #FF0000, style = line.style_dashed, width = 3)
+    second = line.new(0, 11, 5, 16)
+    second.set_style(line.style_dotted)
+    second.set_extend(extend.both)
+    second.set_color(#00FF0080)
+    second.set_width(2)
+    third = line.copy(second)
+    third.set_y1(1)
+    third.set_y2(2)
+    third.set_x1(3)
+    third.set_x2(4)
+    third.set_extend(extend.left)
+    third.set_style(line.style_arrow_right)

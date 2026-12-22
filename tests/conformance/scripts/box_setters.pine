@@ -1,0 +1,18 @@
+// The setters change each property of the box. A border with a width of 0 does not show.
+//@version=6
+indicator("Box setters")
+if bar_index == 9
+    b = box.new(0, 1, 2, 3)
+    b.set_lefttop(5, 15)
+    b.set_right(8)
+    b.set_bottom(10)
+    b.set_border_color(#010203)
+    b.set_border_width(4)
+    b.set_border_style(line.style_dashed)
+    b.set_bgcolor(#04050607)
+    b.set_text("Zone")
+    b.set_text_color(#0A0B0C)
+    b.set_extend(extend.both)
+    c = b.copy()
+    c.set_left(6)
+    c.set_border_width(0)

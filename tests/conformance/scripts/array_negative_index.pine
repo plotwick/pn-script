@@ -1,0 +1,14 @@
+// The items are 10, 20, and 30. The index -1 is the last item, and -3 is the first one.
+// After set(-2, 5) the items are 10, 5, and 30.
+// After insert(-1, 7) the items are 10, 5, 7, and 30, and remove(-4) gives 10.
+//@version=6
+indicator("Array with a negative index")
+a = array.from(10, 20, 30)
+plot(a.get(-1), "Last")
+plot(a.get(-3), "First")
+a.set(-2, 5)
+plot(a.get(1), "Changed")
+a.insert(-1, 7)
+plot(a.get(2), "New")
+plot(a.remove(-4), "Removed")
+plot(a.size(), "Size")

@@ -7,12 +7,18 @@
 //! - The character of `plotchar`, and the text and the size of a shape, do not show.
 //! - A histogram always starts at 0. `histbase` has no effect.
 //! - The settings of a plot, for example `linewidth`, come from the last bar.
+//! - A line with an arrow style is a plain line.
+//! - A label style that the chart does not have is a box with its center at the point.
 
-use barscope_core::{Cloud, Color, CurveStyle, Pane, Plot, PlotStyle, StudyOutput};
+use barscope_core::{
+    Cloud, Color, CurveStyle, DrawObject, FontSize, LabelStyle, Pane, Plot, PlotStyle, StudyOutput,
+    XCoord, YLoc,
+};
 
 use crate::builtins::Builtin;
 use crate::builtins::color::{DEFAULT, DEFAULT_LEVEL};
 use crate::builtins::plot::{DISPLAY_PANE, OutputFn};
+use crate::objects::{BoxObj, LabelObj, Limits, LineObj, ObjectStore};
 use crate::value::Value;
 
 /// One call of a plot function in the script.
@@ -48,6 +54,7 @@ pub(crate) struct Column {
 pub(crate) struct Header {
     pub name: String,
     pub overlay: bool,
+    pub limits: Limits,
 }
 
 /// One column together with its description.
@@ -57,7 +64,12 @@ struct Entry<'a> {
 }
 
 /// Makes the output of the study.
-pub(crate) fn study(header: &Header, infos: &[OutputInfo], columns: Vec<Column>) -> StudyOutput {
+pub(crate) fn study(
+    header: &Header,
+    infos: &[OutputInfo],
+    columns: Vec<Column>,
+    store: &ObjectStore,
+) -> StudyOutput {
     let entries = infos.iter().zip(columns);
     let entries: Vec<Entry> = entries
         .map(|(info, column)| Entry { info, column }.moved())
@@ -86,7 +98,118 @@ pub(crate) fn study(header: &Header, infos: &[OutputInfo], columns: Vec<Column>)
             OutputFn::BarColor => entry.bar_colors(&mut output.price_colors),
         }
     }
+    output.objects = objects(store);
     output
+}
+
+/// The live objects in paint order. An object with a coordinate that is `na` does not show.
+fn objects(store: &ObjectStore) -> Vec<DrawObject> {
+    let boxes = store
+        .boxes
+        .live()
+        .filter_map(|(_, a_box)| box_object(a_box));
+    let lines = store.lines.live().filter_map(|(_, line)| line_object(line));
+    let labels = store.labels.live();
+    let labels = labels.filter_map(|(_, label)| label_object(label));
+    boxes.chain(lines).chain(labels).collect()
+}
+
+fn x_coord(x: Option<i64>, is_time: bool) -> Option<XCoord> {
+    let coord = if is_time {
+        XCoord::Time
+    } else {
+        XCoord::BarIndex
+    };
+    x.map(coord)
+}
+
+fn y_coord(y: f64) -> Option<f64> {
+    Some(y).filter(|y| y.is_finite())
+}
+
+fn line_object(line: &LineObj) -> Option<DrawObject> {
+    Some(DrawObject::Line {
+        x1: x_coord(line.x1, line.is_time)?,
+        y1: y_coord(line.y1)?,
+        x2: x_coord(line.x2, line.is_time)?,
+        y2: y_coord(line.y2)?,
+        extend: line.extend,
+        color: line.color,
+        curve: line.curve,
+        width: line.width,
+    })
+}
+
+fn label_object(label: &LabelObj) -> Option<DrawObject> {
+    Some(DrawObject::Label {
+        x: x_coord(label.x, label.is_time)?,
+        // Only `yloc.price` uses the y value (user manual, page "Text and shapes"), so `na` is
+        // correct with the two other positions.
+        y: match label.yloc {
+            YLoc::Price => y_coord(label.y)?,
+            YLoc::AboveBar | YLoc::BelowBar => y_coord(label.y).unwrap_or(0.0),
+        },
+        yloc: label.yloc,
+        text: label.text.to_string(),
+        color: label.color,
+        text_color: label.text_color,
+        style: label.style,
+        size: label.size,
+    })
+}
+
+fn box_object(a_box: &BoxObj) -> Option<DrawObject> {
+    Some(DrawObject::Box {
+        left: x_coord(a_box.left, a_box.is_time)?,
+        top: y_coord(a_box.top)?,
+        right: x_coord(a_box.right, a_box.is_time)?,
+        bottom: y_coord(a_box.bottom)?,
+        extend: a_box.extend,
+        border_color: a_box.border_color,
+        border_width: a_box.border_width,
+        border_curve: a_box.border_curve,
+        bg_color: a_box.bg_color,
+        text: a_box.text.to_string(),
+        text_color: a_box.text_color,
+    })
+}
+
+/// Finds the shape for the name of a `label.style_*` constant.
+pub(crate) fn label_style(style: &str) -> LabelStyle {
+    match style {
+        // The default of `label.new`.
+        "" | "label_down" => LabelStyle::LabelDown,
+        "label_up" => LabelStyle::LabelUp,
+        "label_left" => LabelStyle::LabelLeft,
+        "label_right" => LabelStyle::LabelRight,
+        "none" | "text_outline" => LabelStyle::TextOnly,
+        "circle" => LabelStyle::Circle,
+        "square" => LabelStyle::Square,
+        "diamond" => LabelStyle::Diamond,
+        "triangleup" => LabelStyle::TriangleUp,
+        "triangledown" => LabelStyle::TriangleDown,
+        "arrowup" => LabelStyle::ArrowUp,
+        "arrowdown" => LabelStyle::ArrowDown,
+        _ => LabelStyle::LabelCenter,
+    }
+}
+
+/// Finds the text size for a `size.*` constant or for a number of points.
+///
+/// The user manual, page "Text and shapes", section "Text formatting", gives these points for a
+/// label: 10 for `size.small`, 12 for `size.normal`, and 18 for `size.large`. The number 0 is
+/// `size.auto`. The chart has only three sizes.
+pub(crate) fn font_size(size: &Value) -> FontSize {
+    match size {
+        Value::Str(name) => match &**name {
+            "tiny" | "small" => FontSize::Small,
+            "large" | "huge" => FontSize::Large,
+            _ => FontSize::Medium,
+        },
+        Value::Int(1..=11) => FontSize::Small,
+        Value::Int(15..) => FontSize::Large,
+        _ => FontSize::Medium,
+    }
 }
 
 impl Entry<'_> {
@@ -273,7 +396,7 @@ fn area(plot: &Plot) -> Cloud {
 }
 
 /// The reference manual gives no default for a horizontal line. A plain line is the default here.
-fn curve(style: &str) -> CurveStyle {
+pub(crate) fn curve(style: &str) -> CurveStyle {
     match style {
         "dashed" => CurveStyle::MediumDash,
         "dotted" => CurveStyle::Points,
@@ -324,7 +447,8 @@ mod tests {
 
     fn output(calls: Vec<(OutputInfo, Column)>) -> StudyOutput {
         let (infos, columns): (Vec<_>, Vec<_>) = calls.into_iter().unzip();
-        study(&Header::default(), &infos, columns)
+        let store = ObjectStore::new(Limits::default());
+        study(&Header::default(), &infos, columns, &store)
     }
 
     fn one_plot(call: (OutputInfo, Column)) -> Plot {
@@ -478,6 +602,87 @@ mod tests {
         assert_eq!(text(&cloud.upper), "[1.0, 2.0, NaN]");
         assert_eq!(text(&cloud.lower), "[4.0, 5.0, NaN]");
         assert_eq!((cloud.color_above, cloud.color_below), (BLUE, BLUE));
+    }
+
+    #[test]
+    fn each_label_style_has_a_chart_style() {
+        let cases = [
+            ("", LabelStyle::LabelDown),
+            ("label_down", LabelStyle::LabelDown),
+            ("label_up", LabelStyle::LabelUp),
+            ("label_left", LabelStyle::LabelLeft),
+            ("label_right", LabelStyle::LabelRight),
+            ("label_center", LabelStyle::LabelCenter),
+            ("none", LabelStyle::TextOnly),
+            ("circle", LabelStyle::Circle),
+            ("square", LabelStyle::Square),
+            ("diamond", LabelStyle::Diamond),
+            ("triangleup", LabelStyle::TriangleUp),
+            ("triangledown", LabelStyle::TriangleDown),
+            ("arrowup", LabelStyle::ArrowUp),
+            ("arrowdown", LabelStyle::ArrowDown),
+            ("flag", LabelStyle::LabelCenter),
+            ("label_lower_left", LabelStyle::LabelCenter),
+        ];
+        for (style, expected) in cases {
+            assert_eq!(label_style(style), expected, "{style}");
+        }
+    }
+
+    #[test]
+    fn each_text_size_has_a_chart_size() {
+        let cases = [
+            (Value::Na, FontSize::Medium),
+            (Value::str("auto"), FontSize::Medium),
+            (Value::str("tiny"), FontSize::Small),
+            (Value::str("small"), FontSize::Small),
+            (Value::str("normal"), FontSize::Medium),
+            (Value::str("large"), FontSize::Large),
+            (Value::str("huge"), FontSize::Large),
+            (Value::Int(0), FontSize::Medium),
+            (Value::Int(10), FontSize::Small),
+            (Value::Int(12), FontSize::Medium),
+            (Value::Int(18), FontSize::Large),
+        ];
+        for (size, expected) in cases {
+            assert_eq!(font_size(&size), expected, "{size:?}");
+        }
+    }
+
+    #[test]
+    fn an_object_with_a_coordinate_that_is_na_is_not_in_the_output() {
+        let good = LineObj {
+            x1: Some(1),
+            y1: 2.0,
+            x2: Some(3),
+            y2: 4.0,
+            is_time: true,
+            extend: Default::default(),
+            color: RED,
+            curve: CurveStyle::Points,
+            width: 2,
+        };
+        let mut store = ObjectStore::new(Limits::default());
+        store.lines.add(LineObj {
+            x1: None,
+            ..good.clone()
+        });
+        store.lines.add(LineObj {
+            y2: f64::NAN,
+            ..good.clone()
+        });
+        store.lines.add(good);
+        let expected = DrawObject::Line {
+            x1: XCoord::Time(1),
+            y1: 2.0,
+            x2: XCoord::Time(3),
+            y2: 4.0,
+            extend: Default::default(),
+            color: RED,
+            curve: CurveStyle::Points,
+            width: 2,
+        };
+        assert_eq!(objects(&store), [expected]);
     }
 
     #[test]

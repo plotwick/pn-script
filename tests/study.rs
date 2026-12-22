@@ -3,10 +3,11 @@
 mod common;
 
 use barscope_core::{
-    Color, CompileOptions, CurveStyle, InputDecl, InputKind, InputValue, Language, ScriptEngine,
+    Color, CompileOptions, CurveStyle, DrawObject, FontSize, InputDecl, InputKind, InputValue,
+    Language, ScriptEngine,
 };
 use barscope_pine::PineEngine;
-use common::{NAN, assert_plot, assert_values, daily, run, run_on, script};
+use common::{NAN, assert_plot, assert_values, daily, errors, run, run_on, script};
 
 const CLOSES: [f64; 4] = [14.0, 15.0, 16.0, 17.0];
 
@@ -177,11 +178,224 @@ fn a_switch_on_a_text_selects_an_average() {
 }
 
 #[test]
-fn an_array_is_an_error() {
-    for body in [
-        "x = array.new_float(0)",
-        "f() =>\n    var float[] a = na\n    a",
+fn two_variables_can_have_the_same_array() {
+    let body = "a = array.from(1, 2)\nb = a\nc = a.copy()\nb.push(3)\narray.push(b, 4)\n\
+                plot(a.size() * 10 + c.size())";
+    assert_plot(6, body, &[42.0; 5]);
+    let body = "a = array.new<float>()\nb = a\nplot(a == b ? 1 : 0)\nplot(a != a.copy() ? 1 : 0)";
+    let output = run(&script(6, body), &CLOSES);
+    assert_values(&output.plots[0].values, &[1.0; 4], "the same array");
+    assert_values(&output.plots[1].values, &[1.0; 4], "a copy");
+}
+
+#[test]
+fn a_function_changes_the_array_of_its_caller() {
+    let body = "add(float[] list, x) =>\n    list.push(x)\n    list.size()\n\
+                var a = array.new_float()\nplot(add(a, close))";
+    assert_plot(5, body, &[1.0, 2.0, 3.0, 4.0, 5.0]);
+}
+
+#[test]
+fn a_loop_over_an_array_changes_a_variable_before_it() {
+    // The value 0 of the declaration is not a constant, because the loop changes it.
+    let body = "sum = 0.0\nfor x in array.from(1, 2, 3)\n    sum += x\nplot(sum)";
+    assert_plot(6, body, &[6.0; 5]);
+    let body = "sum = 0\nfor [i, x] in array.from(5, 6, 7)\n    sum := sum * 10 + i\nplot(sum)";
+    assert_plot(5, body, &[12.0; 5]);
+}
+
+#[test]
+fn break_and_continue_leave_a_loop_over_an_array() {
+    let body = "sum = 0\nfor x in array.from(1, 2, 3, 4)\n    if x == 2\n        continue\n    \
+                if x == 4\n        break\n    sum += x\nplot(sum)";
+    assert_plot(6, body, &[4.0; 5]);
+}
+
+#[test]
+fn a_loop_uses_the_new_size_of_its_array() {
+    // The first iteration adds an item, and the loop also reads it.
+    let body = "a = array.from(1, 2)\nn = 0\nfor [i, x] in a\n    if i == 0\n        \
+                a.push(9)\n    n += x\nplot(n)";
+    assert_plot(6, body, &[12.0; 5]);
+}
+
+#[test]
+fn a_loop_over_an_array_has_a_value() {
+    let body = "last = for x in array.from(1, 2, 3)\n    x * 2\nplot(last)";
+    assert_plot(6, body, &[6.0; 5]);
+    let body = "last = for x in array.new_int()\n    x\nplot(last)";
+    assert_plot(6, body, &[NAN; 5]);
+}
+
+#[test]
+fn an_array_variable_has_a_history() {
+    // Each bar has a new array, so the old one keeps its item.
+    let body = "a = array.new<float>(1, close)\nb = a[1]\nplot(na(b) ? 0 : b.get(0))";
+    assert_plot(6, body, &[0.0, 10.0, 11.0, 12.0, 13.0]);
+}
+
+#[test]
+fn a_namespace_wins_over_a_variable_with_the_same_name() {
+    let body = "var label = label.new(bar_index, close, style = label.style_none)\n\
+                label.set_xy(label, bar_index, close)\nvar array = array.new_int()\n\
+                array.push(array, 1)\nplot(array.size(array))";
+    let output = run(&script(6, body), &[1.0, 2.0]);
+    assert_values(&output.plots[0].values, &[1.0, 2.0], "the sizes");
+    assert_eq!(output.objects.len(), 1);
+}
+
+#[test]
+fn a_method_finds_the_type_of_a_value_during_the_run() {
+    // The variable `x` has no type at the first method call.
+    let body = "var x = na\nx.delete()\nx := line.new(bar_index, close, bar_index, close)\n\
+                y = if close > 0\n    1\nelse\n    line.all\nplot(line.all.size())";
+    assert_plot(6, body, &[1.0; 5]);
+    let body = "f(x) =>\n    x.delete()\n    x.unknown_method(1, 2)\nplot(1)";
+    let errors = errors(&script(6, body));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let message = "the method 'unknown_method' is not supported";
+    assert_eq!(errors[0].message, message);
+}
+
+#[test]
+fn an_object_function_does_nothing_with_na() {
+    let body = "line a = na\nvar b = na\na.set_x1(1)\nline.delete(a)\nb.delete()\n\
+                label.set_text(label(na), \"x\")\nplot(a.get_y1())\nplot(b.get_x())";
+    let output = run(&script(6, body), &[1.0]);
+    assert!(output.plots.iter().all(|plot| plot.values[0].is_nan()));
+    assert_eq!(output.objects, []);
+}
+
+#[test]
+fn a_deleted_object_ignores_a_change() {
+    let body = "x = label.new(0, 1.0, \"a\")\nx.delete()\nlabel.set_text(x, \"b\")\nx.delete()\n\
+                plot(na(x.get_y()) and na(x.copy()) ? 1 : 0)";
+    let output = run(&script(5, body), &[1.0, 2.0]);
+    assert_values(&output.plots[0].values, &[1.0, 1.0], "the getters");
+    assert_eq!(output.objects, []);
+}
+
+#[test]
+fn many_array_calls_on_one_bar_are_not_slow() {
+    let body = "a = array.new<int>()\nfor i = 1 to 10000\n    a.push(i)\nplot(a.sum())";
+    assert_plot(6, body, &[50_005_000.0; 5]);
+}
+
+#[test]
+fn the_script_can_select_the_count_of_objects() {
+    let source = |setting: &str| {
+        format!(
+            "//@version=6\nindicator(\"T\"{setting})\nfor i = 0 to 600\n    \
+             line.new(i, 0, i, 1)\nplot(line.all.size())"
+        )
+    };
+    for (setting, expected) in [
+        ("", 50),
+        (", max_lines_count = 7", 7),
+        (", max_labels_count = 7", 50),
+        (", max_lines_count = 500", 500),
+        // The possible values are 1 to 500.
+        (", max_lines_count = 501", 500),
     ] {
-        assert!(run_on(&script(5, body), &daily(&CLOSES), &[]).is_err());
+        let output = run(&source(setting), &[1.0]);
+        assert_eq!(output.objects.len(), expected, "{setting}");
+        assert_eq!(output.plots[0].values, [expected as f64]);
     }
+}
+
+#[test]
+fn the_output_has_boxes_then_lines_then_labels() {
+    let body = "label.new(0, 1, \"A\")\nline.new(0, 1, 1, 2)\nbox.new(0, 2, 1, 1)\n\
+                label.new(0, 2, \"B\")\nbox.new(0, 3, 1, 1)";
+    let output = run(&script(6, body), &[1.0]);
+    let names = output.objects.iter().map(|object| match object {
+        DrawObject::Box { top, .. } => format!("box {top}"),
+        DrawObject::Line { y1, .. } => format!("line {y1}"),
+        DrawObject::Label { text, .. } => format!("label {text}"),
+    });
+    let names: Vec<String> = names.collect();
+    assert_eq!(names, ["box 2", "box 3", "line 1", "label A", "label B"]);
+}
+
+#[test]
+fn an_object_with_no_position_does_not_show() {
+    let body = "line.new(na, 1, 1, 2)\nline.new(0, na, 1, 2)\nbox.new(0, 1, 1, na)\n\
+                label.new(0, na, \"price\")\nlabel.new(0, na, \"above\", yloc = yloc.abovebar)";
+    let objects = run(&script(6, body), &[1.0]).objects;
+    assert_eq!(objects.len(), 1);
+    assert!(matches!(&objects[0], DrawObject::Label { text, .. } if text == "above"));
+}
+
+#[test]
+fn the_default_text_color_of_a_label_depends_on_the_version() {
+    for (version, expected) in [
+        (5, Color::rgb(0x36, 0x3A, 0x45)),
+        (6, Color::rgb(255, 255, 255)),
+    ] {
+        let objects = run(&script(version, "label.new(0, 1)"), &[1.0]).objects;
+        let DrawObject::Label {
+            text_color, color, ..
+        } = &objects[0]
+        else {
+            panic!("{objects:?}");
+        };
+        assert_eq!(*text_color, expected);
+        assert_eq!(*color, BLUE);
+    }
+}
+
+#[test]
+fn a_color_that_is_na_is_transparent() {
+    let body = "box.new(0, 2, 1, 1, border_color = na, bgcolor = color(na), border_width = 0)";
+    let objects = run(&script(6, body), &[1.0]).objects;
+    let DrawObject::Box {
+        border_color,
+        bg_color,
+        border_width,
+        ..
+    } = &objects[0]
+    else {
+        panic!("{objects:?}");
+    };
+    assert_eq!((border_color.a, bg_color.a, *border_width), (0, 0, 0));
+}
+
+#[test]
+fn a_text_size_can_be_a_number_in_version_6() {
+    let body = "label.new(0, 1, size = 8)\nlabel.new(0, 1, size = size.normal)\n\
+                x = label.new(0, 1)\nx.set_size(24)";
+    let objects = run(&script(6, body), &[1.0]).objects;
+    let sizes = objects.iter().map(|object| match object {
+        DrawObject::Label { size, .. } => *size,
+        other => panic!("{other:?}"),
+    });
+    let sizes: Vec<FontSize> = sizes.collect();
+    assert_eq!(sizes, [FontSize::Small, FontSize::Medium, FontSize::Large]);
+    assert!(run_on(&script(5, "label.new(0, 1, size = 8)"), &daily(&[1.0]), &[]).is_err());
+}
+
+#[test]
+fn an_array_keeps_the_ids_of_deleted_objects() {
+    let body = "a = array.new<line>()\na.push(line.new(0, 1, 2, 3))\na.push(line.new(0, 1, 2, 3))\n\
+                a.first().delete()\nplot(a.size() * 10 + line.all.size())\nplot(a.first().get_x2())\n\
+                line.delete(a.last())";
+    let output = run(&script(6, body), &[1.0, 2.0]);
+    assert_values(&output.plots[0].values, &[21.0, 21.0], "the counts");
+    assert!(output.plots[1].values[0].is_nan());
+    assert_eq!(output.objects, []);
+}
+
+#[test]
+fn a_split_gives_the_parts_of_a_string() {
+    let count = |call: &str| {
+        let output = run(&script(6, &format!("plot({call})")), &[1.0]);
+        output.plots[0].values[0]
+    };
+    assert_eq!(count("str.split(\"a,b,\", \",\").size()"), 3.0);
+    assert_eq!(count("str.split(\"abc\", \",\").size()"), 1.0);
+    assert_eq!(count("str.split(\"abc\", \"\").size()"), 3.0);
+    assert_eq!(
+        count("str.length(str.split(\"a, bc\", \", \").get(1))"),
+        2.0
+    );
 }

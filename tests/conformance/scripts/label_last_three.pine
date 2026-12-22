@@ -1,0 +1,5 @@
+// Each bar makes a label with its close, and the limit is 3 labels.
+// The labels of the bars 7, 8, and 9 stay. Their closes are 17, 18, and 19.
+//@version=6
+indicator("Last three labels", max_labels_count = 3)
+label.new(bar_index, close, str.tostring(close))

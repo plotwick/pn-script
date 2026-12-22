@@ -1,0 +1,10 @@
+// "4;8;15" has 3 parts, and 4 + 8 + 15 = 27.
+//@version=6
+indicator("Array from a string")
+parts = str.split("4;8;15", ";")
+total = 0.0
+for part in parts
+    total += str.tonumber(part)
+plot(parts.size(), "Parts")
+plot(total, "Total")
+plot(parts.join("-") == "4-8-15" ? 1 : 0, "Joined")

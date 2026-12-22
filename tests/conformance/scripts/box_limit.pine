@@ -1,0 +1,8 @@
+// The limit is 2 boxes, and each bar makes one. The boxes of the bars 8 and 9 stay.
+// The box of bar 9 is not in the output, because the script deletes it. The one of bar 7 is
+// already gone.
+//@version=5
+indicator("Box limit", max_boxes_count = 2)
+b = box.new(bar_index, high, bar_index + 1, low)
+if bar_index == 9
+    box.delete(b)

@@ -1,0 +1,9 @@
+// The box starts at bar 4. Its right side goes to the last bar, and its top to the highest close.
+// The low of bar 4 is 14 - 2 = 12, and the close of bar 9 is 19.
+//@version=6
+indicator("Box to the last bar")
+var box zone = na
+if bar_index == 4
+    zone := box.new(bar_index, close, bar_index, low, extend = extend.right)
+zone.set_rightbottom(bar_index, zone.get_bottom())
+zone.set_top(math.max(zone.get_top(), close))

@@ -36,6 +36,8 @@ pub enum DeclMode {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypeRef {
     pub path: Vec<Ident>,
+    /// The types between `<` and `>`, for example `float` in `array<float>`.
+    pub args: Vec<TypeRef>,
     /// True for `float[]`, and for a type with arguments such as `array<float>`.
     pub is_collection: bool,
     pub span: Span,
@@ -176,9 +178,20 @@ pub enum Expr {
         offset: Box<Expr>,
         span: Span,
     },
-    /// `ta.sma(close, 14)`
+    /// `ta.sma(close, 14)`. The callee of `x.push(1)` is `[x, push]`, and the check pass finds out
+    /// that `x` is a variable.
     Call {
         callee: Vec<Ident>,
+        /// The type in `array.new<float>(0)`.
+        type_args: Vec<TypeRef>,
+        args: Vec<Arg>,
+        site: CallSiteId,
+        span: Span,
+    },
+    /// A method call after an expression, for example `f(x).get(0)`.
+    MethodCall {
+        recv: Box<Expr>,
+        name: Ident,
         args: Vec<Arg>,
         site: CallSiteId,
         span: Span,
@@ -198,6 +211,14 @@ pub enum Expr {
         body: Block,
         span: Span,
     },
+    /// `for x in a`, or `for [i, x] in a` with an index.
+    ForIn {
+        index: Option<Ident>,
+        item: Ident,
+        iter: Box<Expr>,
+        body: Block,
+        span: Span,
+    },
     While {
         cond: Box<Expr>,
         body: Block,
@@ -208,10 +229,11 @@ pub enum Expr {
         arms: Vec<Arm>,
         span: Span,
     },
-    /// An expression that Barscope can read but not run, for example a method call.
+    /// An expression that Barscope can read but not run, for example a field of an
+    /// object.
     Unsupported {
         feature: &'static str,
-        /// The expression before the dot, or the collection of a `for ... in` loop.
+        /// The expression before the dot.
         base: Box<Expr>,
         span: Span,
     },
@@ -229,8 +251,10 @@ impl Expr {
             | Self::Ternary { span, .. }
             | Self::History { span, .. }
             | Self::Call { span, .. }
+            | Self::MethodCall { span, .. }
             | Self::If { span, .. }
             | Self::For { span, .. }
+            | Self::ForIn { span, .. }
             | Self::While { span, .. }
             | Self::Switch { span, .. }
             | Self::Unsupported { span, .. } => *span,

@@ -1,0 +1,6 @@
+// Bar 1 is at 1736226000000, and bar 2 is one day (86400000 ms) after it.
+// The label is 12 hours (43200000 ms) after bar 1, at 1736269200000.
+//@version=6
+indicator("Label between two bars")
+if bar_index == 1
+    label.new(time + 12 * 60 * 60 * 1000, 12.5, "Noon", xloc.bar_time, style = label.style_none, size = 8)

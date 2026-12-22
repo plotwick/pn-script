@@ -1,0 +1,6 @@
+// The line starts at bar 0 with the close 10. Its second point moves with each bar.
+// At the last bar, which is bar 9, the close is 19.
+//@version=5
+indicator("Line to the close")
+var line trend = line.new(bar_index, close, bar_index, close)
+line.set_xy2(trend, bar_index, close)

@@ -1,0 +1,10 @@
+// The closes are 10 to 19, and the array keeps all of them.
+// The average at bar n is the average of 10 to 10 + n, which is 10 + n / 2.
+//@version=6
+indicator("Array growth")
+var closes = array.new<float>()
+array.push(closes, close)
+plot(array.size(closes), "Size")
+plot(closes.avg(), "Average")
+plot(closes.first(), "First")
+plot(closes.last(), "Last")

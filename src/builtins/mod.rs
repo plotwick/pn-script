@@ -3,9 +3,11 @@
 //! The parameter names, their order, and the rules come from the public reference manual of
 //! version 5 and version 6.
 
+pub(crate) mod array;
 pub(crate) mod color;
 pub(crate) mod input;
 pub(crate) mod math;
+pub(crate) mod objects;
 pub(crate) mod plot;
 pub(crate) mod ta;
 pub(crate) mod text;
@@ -18,7 +20,9 @@ use std::sync::LazyLock;
 
 use barscope_core::DiagnosticCode;
 
+use crate::objects::ObjectStore;
 use crate::value::{Const, Ty, Value};
+use array::{ElemType, Items};
 use vars::Env;
 
 /// What a parameter accepts.
@@ -36,6 +40,14 @@ pub(crate) enum Kind {
     Hline,
     /// A list in brackets, for example `["a", "b"]`.
     Options,
+    Array(Items),
+    /// A value that can be an item of an array of this type. `Elem(Line)` is also the kind for the
+    /// line of a function such as `line.delete`.
+    Elem(ElemType),
+    /// An item for the array in the first argument.
+    Item,
+    /// A constant of the family `size`. Version 6 also accepts a number of points.
+    Size,
 }
 
 #[derive(Debug)]
@@ -43,6 +55,8 @@ pub(crate) struct Param {
     pub name: &'static str,
     pub kind: Kind,
     pub required: bool,
+    /// True if Barscope knows the parameter but cannot use it.
+    pub is_unsupported: bool,
 }
 
 impl Param {
@@ -51,6 +65,7 @@ impl Param {
             name,
             kind,
             required: true,
+            is_unsupported: false,
         }
     }
 
@@ -59,6 +74,17 @@ impl Param {
             name,
             kind,
             required: false,
+            is_unsupported: false,
+        }
+    }
+
+    /// An optional parameter that Barscope cannot use. Its argument can only be `false` or `na`.
+    pub const fn unsupported(name: &'static str, kind: Kind) -> Self {
+        Self {
+            name,
+            kind,
+            required: false,
+            is_unsupported: true,
         }
     }
 }
@@ -84,6 +110,14 @@ pub(crate) enum Ret {
     Hline,
     /// A tuple of this many floats.
     Floats(usize),
+    Array(ElemType),
+    /// The array of `array.from`, if one of the arguments has a type that is known.
+    ArrayFrom(ElemType),
+    /// The type of the items of the array in the first argument.
+    Item,
+    Line,
+    Label,
+    Box,
 }
 
 impl Ret {
@@ -110,6 +144,22 @@ impl Ret {
             Self::Second => arg(1),
             Self::FirstTwo => arg(0).join(arg(1)),
             Self::Floats(count) => Ty::Tuple(vec![Ty::Float; count]),
+            Self::Array(elem) => Ty::Array(elem),
+            Self::ArrayFrom(elem) => {
+                let mut args = args.iter().flatten();
+                if args.all(|ty| *ty == Ty::Unknown) {
+                    Ty::Unknown
+                } else {
+                    Ty::Array(elem)
+                }
+            }
+            Self::Item => match arg(0) {
+                Ty::Array(elem) => elem.ty(),
+                _ => Ty::Unknown,
+            },
+            Self::Line => Ty::Line,
+            Self::Label => Ty::Label,
+            Self::Box => Ty::Box,
         }
     }
 }
@@ -141,6 +191,8 @@ impl From<String> for Fault {
 
 pub(crate) type Run = fn(&mut Cx, &Args) -> Result<Value, Fault>;
 
+pub(crate) type ObjectRun = fn(&mut ObjectStore, &mut Cx, &Args) -> Result<Value, Fault>;
+
 /// What a call does.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Action {
@@ -150,6 +202,8 @@ pub(crate) enum Action {
     Series(Run),
     /// The same, for a function of a source and a length.
     Average(fn(&mut Cx, f64, usize) -> f64),
+    /// The call reads or changes the lines, the labels, or the boxes of the run.
+    Object(ObjectRun),
     /// The arguments are checked, and the call then does nothing.
     Ignored,
     /// The `indicator` declaration.
@@ -369,9 +423,11 @@ impl<'a> Cx<'a> {
 /// All signatures by the name of the function.
 static FUNCTIONS: LazyLock<HashMap<&str, Vec<&Builtin>>> = LazyLock::new(|| {
     let families = [
+        array::FUNCTIONS,
         color::FUNCTIONS,
         input::FUNCTIONS,
         math::FUNCTIONS,
+        objects::FUNCTIONS,
         plot::FUNCTIONS,
         ta::FUNCTIONS,
         text::FUNCTIONS,
@@ -401,22 +457,26 @@ pub(crate) fn constant(name: &str, version: u32) -> Option<(Const, Ty)> {
 
 /// The namespaces that Barscope does not have at all.
 const NAMESPACES: &[&str] = &[
-    "array", "box", "label", "library", "line", "linefill", "log", "map", "matrix", "polyline",
-    "strategy", "table", "ticker",
+    "library", "linefill", "log", "map", "matrix", "polyline", "strategy", "table", "ticker",
 ];
 
 /// The namespaces that Barscope has only a part of, and single names.
 const PARTS: &[&str] = &[
+    "array",
     "ask",
     "barmerge",
     "barstate",
     "bid",
+    "box",
     "chart",
     "dividends",
     "earnings",
     "extend",
+    "font",
     "footprint",
     "input",
+    "label",
+    "line",
     "math",
     "order",
     "plotarrow",

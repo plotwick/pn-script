@@ -1,0 +1,8 @@
+// The y value has no effect above or below a bar, so na is correct there.
+// The third label is at a price, and it does not show because its price is na.
+//@version=6
+indicator("Label positions", overlay = true)
+if barstate.islast
+    label.new(bar_index, na, "Above", yloc = yloc.abovebar, style = label.style_arrowdown)
+    label.new(bar_index, na, "Below", yloc = yloc.belowbar, style = label.style_arrowup)
+    label.new(bar_index, na, "Price")

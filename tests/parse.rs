@@ -1,6 +1,6 @@
 //! Tests for the lexer and the parser on short snippets.
 
-use barscope_pine::ast::{Arg, BinOp, Block, DeclMode, Expr, Ident, Lit, Stmt, UnOp};
+use barscope_pine::ast::{Arg, BinOp, Block, DeclMode, Expr, Ident, Lit, Stmt, TypeRef, UnOp};
 use barscope_pine::token::TokenKind::{self, *};
 use barscope_pine::token::{self, Keyword};
 use barscope_pine::{lex, parse, version};
@@ -47,6 +47,13 @@ fn text(expr: &Expr) -> String {
         let names: Vec<_> = names.iter().map(|n| n.name.as_str()).collect();
         names.join(".")
     };
+    let list = |args: &[Arg]| {
+        let args = args.iter().map(|Arg { name, value }| match name {
+            Some(name) => format!("{}={}", name.name, text(value)),
+            None => text(value),
+        });
+        args.collect::<Vec<_>>().join(", ")
+    };
     match expr {
         Expr::Literal(literal, _) => match literal {
             Lit::Int(value) => value.to_string(),
@@ -91,13 +98,21 @@ fn text(expr: &Expr) -> String {
             cond, then, other, ..
         } => format!("({} ? {} : {})", text(cond), text(then), text(other)),
         Expr::History { base, offset, .. } => format!("{}[{}]", text(base), text(offset)),
-        Expr::Call { callee, args, .. } => {
-            let args = args.iter().map(|Arg { name, value }| match name {
-                Some(name) => format!("{}={}", name.name, text(value)),
-                None => text(value),
-            });
-            format!("{}({})", join(callee), args.collect::<Vec<_>>().join(", "))
+        Expr::Call {
+            callee,
+            type_args,
+            args,
+            ..
+        } => {
+            let types: String = type_args
+                .iter()
+                .map(|ty| format!("<{}>", ty_text(ty)))
+                .collect();
+            format!("{}{types}({})", join(callee), list(args))
         }
+        Expr::MethodCall {
+            recv, name, args, ..
+        } => format!("{{{}}}.{}({})", text(recv), name.name, list(args)),
         Expr::Tuple(items, _) => {
             format!(
                 "[{}]",
@@ -106,9 +121,28 @@ fn text(expr: &Expr) -> String {
         }
         Expr::If { .. } => "if".to_string(),
         Expr::For { .. } => "for".to_string(),
+        Expr::ForIn {
+            index, item, iter, ..
+        } => {
+            let index = index.as_ref();
+            let index = index.map_or(String::new(), |index| format!("{}, ", index.name));
+            format!("for {index}{} in {}", item.name, text(iter))
+        }
         Expr::While { .. } => "while".to_string(),
         Expr::Switch { .. } => "switch".to_string(),
         Expr::Unsupported { feature, .. } => format!("<{feature}>"),
+    }
+}
+
+/// A short text form of a type, for example `array(float)` for `array<float>`.
+fn ty_text(ty: &TypeRef) -> String {
+    let path: Vec<_> = ty.path.iter().map(|name| name.name.as_str()).collect();
+    let path = path.join(".");
+    let args: Vec<_> = ty.args.iter().map(ty_text).collect();
+    match (ty.is_collection, args.is_empty()) {
+        (false, _) => path,
+        (true, true) => format!("{path}[]"),
+        (true, false) => format!("{path}({})", args.join(", ")),
     }
 }
 
@@ -333,12 +367,12 @@ fn each_call_has_its_own_number() {
 fn declarations_have_a_mode_and_a_type() {
     let decl = |source: &str| match stmt(source) {
         Stmt::VarDecl { mode, ty, name, .. } => {
-            let ty = ty.map(|ty| (ty.path[0].name.clone(), ty.is_collection));
+            let ty = ty.map(|ty| ty_text(&ty));
             (mode, ty, name.name)
         }
         other => panic!("{other:#?}"),
     };
-    let plain = |name: &str| Some((name.to_string(), false));
+    let plain = |name: &str| Some(name.to_string());
     let x = || "x".to_string();
     assert_eq!(decl("x = 1"), (DeclMode::Plain, None, x()));
     assert_eq!(decl("var x = 1"), (DeclMode::Var, None, x()));
@@ -348,9 +382,11 @@ fn declarations_have_a_mode_and_a_type() {
     );
     let series = decl("series float x = na");
     assert_eq!(series, (DeclMode::Plain, plain("float"), x()));
-    let list = |name: &str| Some((name.to_string(), true));
-    assert_eq!(decl("float[] x = na").1, list("float"));
-    assert_eq!(decl("var array<float> x = na").1, list("array"));
+    assert_eq!(decl("float[] x = na").1, plain("float[]"));
+    let array = decl("var array<float> x = na");
+    assert_eq!(array, (DeclMode::Var, plain("array(float)"), x()));
+    let map = decl("map<string, line[]> x = na").1;
+    assert_eq!(map, plain("map(string, line[])"));
     let (_, ty, name) = decl("type = 1");
     assert_eq!((ty, name.as_str()), (None, "type"));
 }
@@ -467,12 +503,58 @@ fn a_feature_that_cannot_run_has_no_syntax_error() {
             other => panic!("{other:#?}"),
         }
     }
-    let Stmt::Expr(Expr::Unsupported { feature, .. }) = stmt("for x in list\n    x") else {
-        panic!("not supported now");
+    assert_expr("f(x).y", "<a field of an object>");
+}
+
+#[test]
+fn an_array_constructor_has_a_type() {
+    assert_expr("array.new<float>(0)", "array.new<float>(0)");
+    assert_expr("array.new<line>()", "array.new<line>()");
+    // This is a comparison, because no bracket comes after the `>`.
+    assert_expr("a.b<c>d", "((a.b < c) > d)");
+}
+
+#[test]
+fn a_method_call_can_come_after_each_expression() {
+    // The check pass finds out if the first name of a path is a variable.
+    assert_expr("a.push(1)", "a.push(1)");
+    assert_expr("f(x).get(0)", "{f(x)}.get(0)");
+    assert_expr("a.get(0).set_x2(x = 1)", "{a.get(0)}.set_x2(x=1)");
+    assert_expr("a[1].size()", "{a[1]}.size()");
+    let Expr::MethodCall { recv, site, .. } = expr("f(x).get(0)") else {
+        panic!("a method call");
     };
-    assert_eq!(feature, "for ... in");
-    assert_expr("f(x).get(0)", "<a method call>");
-    assert_expr("array.new<float>(0)", "array.new(0)");
+    let Expr::Call { site: first, .. } = *recv else {
+        panic!("a call");
+    };
+    assert_ne!(first, site);
+}
+
+#[test]
+fn a_loop_can_read_an_array() {
+    let cases = [
+        ("for x in list\n    x", "for x in list"),
+        ("for [i, x] in f(y)\n    x", "for i, x in f(y)"),
+    ];
+    for (source, expected) in cases {
+        match stmt(source) {
+            Stmt::Expr(expr @ Expr::ForIn { .. }) => assert_eq!(text(&expr), expected),
+            other => panic!("{other:#?}"),
+        }
+    }
+    for (source, column, message) in [
+        ("for [i] in a\n    i", 7, "expected ',' but found ']'"),
+        (
+            "for x of a\n    x",
+            7,
+            "expected '=' or 'in' but found 'of'",
+        ),
+    ] {
+        let (_, diagnostics) = parse(&format!("//@version=6\n{source}"));
+        let first = &diagnostics[0];
+        assert_eq!((first.line, first.column), (2, column), "{source}");
+        assert_eq!(first.message, message);
+    }
 }
 
 #[test]

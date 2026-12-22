@@ -1,0 +1,8 @@
+// The box goes from bar 1 to bar 4 and from the price 30 to the price 10.
+// The width is 3, the height is 20, and the middle is 20.
+//@version=5
+indicator("Box getters")
+var b = box.new(1, 30, 4, 10)
+plot(box.get_right(b) - box.get_left(b), "Width")
+plot(box.get_top(b) - box.get_bottom(b), "Height")
+plot(math.avg(box.get_top(b), box.get_bottom(b)), "Middle")

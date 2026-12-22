@@ -1,0 +1,11 @@
+// The array has the last 3 closes. At bar 1 the sum is 10 + 11 = 21.
+// From bar 2 the sum is 3 times the close in the middle: 33, 36, 39, and so on to 54.
+//@version=5
+indicator("Array window")
+var float[] window = array.new_float(0)
+array.push(window, close)
+if array.size(window) > 3
+    array.shift(window)
+plot(array.sum(window), "Sum")
+plot(array.max(window), "Highest")
+plot(array.min(window), "Lowest")

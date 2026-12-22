@@ -1,0 +1,9 @@
+// The box starts at bar 2 and is deleted at bar 5, so no box stays.
+//@version=6
+indicator("Deleted box")
+var box b = na
+if bar_index == 2
+    b := box.new(bar_index, high, bar_index + 1, low)
+if bar_index == 5
+    b.delete()
+plot(box.all.size(), "Boxes")

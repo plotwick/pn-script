@@ -10,14 +10,14 @@ use std::collections::{HashMap, HashSet};
 use barscope_core::{BarSeries, Diagnostic, DiagnosticCode, LineIndex, Span, TimeFrame};
 
 use crate::ast::*;
+use crate::builtins::array::ElemType;
 use crate::builtins::input::{InputFn, InputInfo, Setting, declaration};
 use crate::builtins::plot::OutputFn;
 use crate::builtins::vars::{self, Env, Market};
-use crate::builtins::{
-    self, Action, Args, Builtin, Cx, Kind, Param as BuiltinParam, Run, State, unsupported_feature,
-};
+use crate::builtins::{self, Action, Args, Builtin, Cx, Kind, Run, State, unsupported_feature};
+use crate::objects::Limits;
 use crate::output::{Header, OutputInfo};
-use crate::parser::{METHOD_CALL, OBJECT_FIELD};
+use crate::parser::OBJECT_FIELD;
 use crate::program::*;
 use crate::value::{
     Const, MAX_TEXT, Ty, Value, arithmetic, compare, const_int_division, text_limit,
@@ -116,7 +116,9 @@ fn find_reassigned<'a>(stmts: &'a [Stmt], names: &mut HashSet<&'a str>) {
                 .map(|(_, block)| block)
                 .chain(other)
                 .collect(),
-            Expr::For { body, .. } | Expr::While { body, .. } => vec![body],
+            Expr::For { body, .. } | Expr::ForIn { body, .. } | Expr::While { body, .. } => {
+                vec![body]
+            }
             Expr::Switch { arms, .. } => arms.iter().map(|arm| &arm.body).collect(),
             _ => continue,
         };
@@ -315,13 +317,13 @@ impl<'a> Checker<'a> {
         if is_number && self.version >= 6 {
             let message = format!(
                 "a condition must be a bool in version 6, but it is {}",
-                with_article(&value.ty)
+                value.ty.with_article()
             );
             self.semantic(message, value.expr.span);
         } else if !(is_number || value.ty.is_open() || value.ty == Ty::Bool) {
             let message = format!(
                 "a condition must be a bool, but it is {}",
-                with_article(&value.ty)
+                value.ty.with_article()
             );
             self.semantic(message, value.expr.span);
         }
@@ -383,25 +385,53 @@ impl<'a> Checker<'a> {
         let name = joined(&ty.path);
         if ty.is_collection {
             // `float[]` is the older form of `array<float>`.
-            let family = ["matrix", "map"].into_iter().find(|other| *other == name);
-            self.unsupported(family.unwrap_or("array"), ty.span);
-            return None;
-        }
-        Some(match name.as_str() {
-            "int" => Ty::Int,
-            "float" => Ty::Float,
-            "bool" => Ty::Bool,
-            "string" => Ty::Str,
-            "color" => Ty::Color,
-            _ => {
-                if let Some(feature) = unsupported_feature(&name) {
-                    self.unsupported(&feature, ty.span);
-                } else if !matches!(self.lookup(ctx, &ty.path[0].name), Some(Binding::Error)) {
-                    self.semantic(format!("unknown type '{name}'"), ty.span);
+            return match (name.as_str(), ty.args.as_slice()) {
+                (_, []) => self.elem_of(ctx, ty, &name).map(Ty::Array),
+                ("array", [arg]) => {
+                    let elem = self.type_of(ctx, arg)?;
+                    self.elem(&elem, arg.span).map(Ty::Array)
                 }
-                return None;
-            }
-        })
+                ("array", _) => {
+                    self.semantic("an array has only one type", ty.span);
+                    None
+                }
+                _ => {
+                    self.unknown_type(ctx, ty, &name);
+                    None
+                }
+            };
+        }
+        let known = named_type(&name);
+        if known.is_none() {
+            self.unknown_type(ctx, ty, &name);
+        }
+        known
+    }
+
+    /// The type of the items for `float[]`. The brackets are not in `name`.
+    fn elem_of(&mut self, ctx: &Ctx, ty: &TypeRef, name: &str) -> Option<ElemType> {
+        let Some(elem) = named_type(name) else {
+            self.unknown_type(ctx, ty, name);
+            return None;
+        };
+        self.elem(&elem, ty.span)
+    }
+
+    fn elem(&mut self, ty: &Ty, span: Span) -> Option<ElemType> {
+        let elem = ElemType::of(ty);
+        if elem.is_none() {
+            let message = format!("an item of an array cannot be {}", ty.with_article());
+            self.semantic(message, span);
+        }
+        elem
+    }
+
+    fn unknown_type(&mut self, ctx: &Ctx, ty: &TypeRef, name: &str) {
+        if let Some(feature) = unsupported_feature(name) {
+            self.unsupported(&feature, ty.span);
+        } else if !matches!(self.lookup(ctx, &ty.path[0].name), Some(Binding::Error)) {
+            self.semantic(format!("unknown type '{name}'"), ty.span);
+        }
     }
 
     /// Reports a name that Barscope does not know.
@@ -528,7 +558,7 @@ impl<'a> Checker<'a> {
                     "the {} variable '{}' cannot get {}",
                     declared.name(),
                     name.name,
-                    with_article(&value.ty)
+                    value.ty.with_article()
                 );
                 self.semantic(message, span);
             } else if value.ty == Ty::Na && self.is_strict_bool(&declared) {
@@ -562,7 +592,7 @@ impl<'a> Checker<'a> {
                 let count = names.len();
                 let found = match other {
                     Ty::Tuple(types) => format!("a tuple of {}", types.len()),
-                    other => with_article(other),
+                    other => other.with_article(),
                 };
                 let message = format!("{count} names need a tuple of {count}, but this is {found}");
                 self.semantic(message, value.expr.span);
@@ -626,7 +656,7 @@ impl<'a> Checker<'a> {
                 "the {} variable '{}' cannot get {}",
                 ty.name(),
                 name.name,
-                with_article(&value.ty)
+                value.ty.with_article()
             );
             self.semantic(message, value.expr.span);
         } else if value.ty == Ty::Na && self.is_strict_bool(&ty) {
@@ -761,15 +791,29 @@ impl<'a> Checker<'a> {
             } => self.ternary(ctx, cond, then, other, span),
             Expr::History { base, offset, .. } => self.history(ctx, base, offset, span),
             Expr::Call {
-                callee, args, site, ..
-            } => self.call(ctx, callee, args, *site, span),
+                callee,
+                type_args,
+                args,
+                site,
+                ..
+            } => self.call(ctx, callee, type_args, args, *site, span),
+            Expr::MethodCall {
+                recv,
+                name,
+                args,
+                site,
+                ..
+            } => {
+                let recv = self.expr(ctx, recv);
+                self.method_call(ctx, recv, name, args, *site, span)
+            }
             Expr::Tuple(items, _) => {
                 let mut types = Vec::new();
                 let mut exprs = Vec::new();
                 for item in items {
                     let item = self.expr(ctx, item);
                     if matches!(item.ty, Ty::Void | Ty::Tuple(_)) {
-                        let found = with_article(&item.ty);
+                        let found = item.ty.with_article();
                         let message = format!("an item of a tuple cannot be {found}");
                         self.semantic(message, item.expr.span);
                         return self.failed(span);
@@ -790,6 +834,13 @@ impl<'a> Checker<'a> {
                 body,
                 ..
             } => self.for_expr(ctx, var, [Some(from), Some(to), by.as_deref()], body, span),
+            Expr::ForIn {
+                index,
+                item,
+                iter,
+                body,
+                ..
+            } => self.for_in(ctx, index.as_ref(), item, iter, body, span),
             Expr::While { cond, body, .. } => {
                 let cond = self.expr(ctx, cond);
                 let cond = Box::new(self.cond(cond));
@@ -840,7 +891,13 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Reads a name with dots. A built-in name wins over a variable that has the name of its
+    /// namespace, so a script can have a variable `label` and also use `label.style_none`.
     fn path(&mut self, ctx: &Ctx, path: &'a [Ident], span: Span) -> Typed {
+        let name = joined(path);
+        if is_builtin_value(&name, self.version) {
+            return self.builtin_name(&name, span);
+        }
         match self.lookup(ctx, &path[0].name) {
             Some(Binding::Error) => self.failed(span),
             Some(Binding::Var { ty, .. }) => {
@@ -849,7 +906,7 @@ impl<'a> Checker<'a> {
                 }
                 self.failed(span)
             }
-            None => self.builtin_name(&joined(path), span),
+            None => self.builtin_name(&name, span),
         }
     }
 
@@ -859,6 +916,9 @@ impl<'a> Checker<'a> {
         }
         if let Some((value, ty)) = builtins::constant(name, self.version) {
             return self.constant(value, ty, span);
+        }
+        if let Some(elem) = all_objects(name) {
+            return Typed::new(CKind::AllObjects(elem), span, Ty::Array(elem));
         }
         if builtins::functions(name).is_some() || self.functions.contains_key(name) {
             let message = format!("the function '{name}' needs an argument list");
@@ -882,7 +942,7 @@ impl<'a> Checker<'a> {
             let sign = if op == UnOp::Neg { "-" } else { "+" };
             let message = format!(
                 "the operator '{sign}' does not accept {}",
-                with_article(&value.ty)
+                value.ty.with_article()
             );
             self.semantic(message, span);
             return self.failed(span);
@@ -941,8 +1001,8 @@ impl<'a> Checker<'a> {
                 let message = format!(
                     "the operator '{}' does not accept {} and {}",
                     symbol(op),
-                    with_article(&left.ty),
-                    with_article(&right.ty)
+                    left.ty.with_article(),
+                    right.ty.with_article()
                 );
                 self.semantic(message, span);
                 Ty::Error
@@ -1071,7 +1131,7 @@ impl<'a> Checker<'a> {
         };
         let offset = self.expr(ctx, offset);
         if !(offset.ty.is_num() || offset.ty.is_open()) {
-            let found = with_article(&offset.ty);
+            let found = offset.ty.with_article();
             let message = format!("a history offset must be an integer, but it is {found}");
             self.semantic(message, offset.expr.span);
         }
@@ -1079,7 +1139,7 @@ impl<'a> Checker<'a> {
             return base;
         }
         if matches!(base.ty, Ty::Void | Ty::Tuple(_) | Ty::Plot | Ty::Hline) {
-            let message = format!("{} has no history", with_article(&base.ty));
+            let message = format!("{} has no history", base.ty.with_article());
             self.semantic(message, span);
             return self.failed(span);
         }
@@ -1164,7 +1224,7 @@ impl<'a> Checker<'a> {
         let [from, to, by] = bounds.map(|bound| {
             let bound = self.expr(ctx, bound?);
             if !(bound.ty.is_num() || bound.ty.is_open()) {
-                let found = with_article(&bound.ty);
+                let found = bound.ty.with_article();
                 let message = format!("the range of a loop must have numbers, but this is {found}");
                 self.semantic(message, bound.expr.span);
             }
@@ -1193,6 +1253,46 @@ impl<'a> Checker<'a> {
         Typed::new(kind, span, ty)
     }
 
+    fn for_in(
+        &mut self,
+        ctx: &mut Ctx,
+        index: Option<&'a Ident>,
+        item: &'a Ident,
+        iter: &'a Expr,
+        body: &'a Block,
+        span: Span,
+    ) -> Typed {
+        let iter = self.expr(ctx, iter);
+        let elem = match &iter.ty {
+            Ty::Array(elem) => elem.ty(),
+            Ty::Error => Ty::Error,
+            Ty::Unknown | Ty::Na => Ty::Unknown,
+            other => {
+                let found = other.with_article();
+                let message =
+                    format!("a 'for ... in' loop needs an array, but this value is {found}");
+                self.semantic(message, iter.expr.span);
+                Ty::Error
+            }
+        };
+        ctx.scopes.push(HashMap::new());
+        let index = index.map(|index| self.new_var(ctx, index, Ty::Int, None));
+        let item = self.new_var(ctx, item, elem, None);
+        ctx.loops += 1;
+        let (body, ty) = self.block(ctx, body);
+        ctx.loops -= 1;
+        ctx.scopes.pop();
+        let is_bool = self.is_strict_bool(&ty);
+        let kind = CKind::ForIn {
+            index,
+            item,
+            iter: Box::new(iter.expr),
+            body,
+            is_bool,
+        };
+        Typed::new(kind, span, ty)
+    }
+
     fn switch(
         &mut self,
         ctx: &mut Ctx,
@@ -1212,8 +1312,8 @@ impl<'a> Checker<'a> {
                 if self.binary_type(BinOp::Eq, &subject.ty, &cond.ty).is_none() {
                     let message = format!(
                         "this value is {}, but the switch has {}",
-                        with_article(&cond.ty),
-                        with_article(&subject.ty)
+                        cond.ty.with_article(),
+                        subject.ty.with_article()
                     );
                     self.semantic(message, cond.expr.span);
                 }
@@ -1238,25 +1338,41 @@ impl<'a> Checker<'a> {
         &mut self,
         ctx: &mut Ctx,
         callee: &'a [Ident],
+        type_args: &[TypeRef],
         args: &'a [Arg],
         site: CallSiteId,
         span: Span,
     ) -> Typed {
-        let name = joined(callee);
+        let mut name = joined(callee);
         let first = callee[0].name.as_str();
         let name_span = Span::new(span.start, callee[callee.len() - 1].span.end);
         // The name of the variable is only for an input call that is its full value.
         let input_name = self.input_name.take();
-        if callee.len() > 1 {
-            match self.lookup(ctx, first) {
-                Some(Binding::Error) => return self.failed(span),
-                Some(Binding::Var { ty, .. }) => {
-                    if ty != Ty::Error {
-                        self.unsupported(METHOD_CALL, span);
+        if name == "array.new" {
+            let Some(function) = self.new_array(ctx, type_args, name_span) else {
+                return self.failed(span);
+            };
+            name = function;
+        } else if let ([ty, ..], true) = (type_args, builtins::functions(&name).is_some()) {
+            self.semantic(format!("the function '{name}' has no type"), ty.span);
+            return self.failed(span);
+        }
+        if let [recv @ .., method] = callee
+            && !recv.is_empty()
+        {
+            // The name of a built-in function wins, as in `path`.
+            let is_known = builtins::functions(&name).is_some();
+            let is_value =
+                self.lookup(ctx, first).is_some() || is_builtin_value(&joined(recv), self.version);
+            if !is_known && is_value {
+                let recv = match recv {
+                    [name] => self.name(ctx, name),
+                    path => {
+                        let end = path[path.len() - 1].span.end;
+                        self.path(ctx, path, Span::new(span.start, end))
                     }
-                    return self.failed(span);
-                }
-                None => {}
+                };
+                return self.method_call(ctx, recv, method, args, site, span);
             }
         } else if let Some((name, function)) = self.functions.get_key_value(first) {
             let (name, order) = (*name, function.order);
@@ -1298,6 +1414,124 @@ impl<'a> Checker<'a> {
         let result = self.builtin_call(ctx, builtin, args, site, span);
         self.input_name = None;
         result
+    }
+
+    /// Finds the function for `array.new<float>`, which has the same parameters as
+    /// `array.new_float`.
+    fn new_array(&mut self, ctx: &Ctx, types: &[TypeRef], span: Span) -> Option<String> {
+        let [ty] = types else {
+            let message = "array.new needs one type, for example array.new<float>()";
+            self.semantic(message, span);
+            return None;
+        };
+        let elem = self.type_of(ctx, ty)?;
+        let elem = self.elem(&elem, ty.span)?;
+        Some(format!("array.new_{}", elem.ty().name()))
+    }
+
+    /// Checks `recv.name(args)`. This is the call `array.name(recv, args)` for an array, and the
+    /// same for the namespaces `line`, `label`, and `box`.
+    fn method_call(
+        &mut self,
+        ctx: &mut Ctx,
+        recv: Typed,
+        name: &'a Ident,
+        args: &'a [Arg],
+        site: CallSiteId,
+        span: Span,
+    ) -> Typed {
+        let mut all = vec![CArg {
+            name: None,
+            value: recv,
+        }];
+        all.extend(self.args(ctx, args));
+        // The definition of a user method is already an error.
+        let is_user_method = matches!(self.lookup(ctx, &name.name), Some(Binding::Error));
+        if is_user_method || all.iter().any(|arg| arg.value.ty == Ty::Error) {
+            return self.failed(span);
+        }
+        let recv = &all[0].value;
+        let family = match &recv.ty {
+            Ty::Array(_) => "array",
+            Ty::Line | Ty::Label | Ty::Box => recv.ty.name(),
+            Ty::Unknown | Ty::Na => return self.open_method_call(ctx, name, all, site, span),
+            other => {
+                let message = format!("{} has no methods", other.with_article());
+                let span = recv.expr.span;
+                self.semantic(message, span);
+                return self.failed(span);
+            }
+        };
+        let function = format!("{family}.{}", name.name);
+        let Some(signatures) = builtins::functions(&function) else {
+            return self.unknown("function", &function, name.span);
+        };
+        match self.select(signatures, all, span) {
+            Ok((builtin, args)) => self.builtin_call(ctx, builtin, args, site, span),
+            Err((message, span)) => {
+                self.semantic(message, span);
+                self.failed(span)
+            }
+        }
+    }
+
+    /// Checks a method call on a value whose type is not known. The run selects the function.
+    fn open_method_call(
+        &mut self,
+        ctx: &Ctx,
+        name: &Ident,
+        args: Vec<CArg>,
+        site: CallSiteId,
+        span: Span,
+    ) -> Typed {
+        let mut methods = Vec::new();
+        let mut error = None;
+        let mut ty: Option<Ty> = None;
+        for family in ["array", "line", "label", "box"] {
+            let function = format!("{family}.{}", name.name);
+            for builtin in builtins::functions(&function).unwrap_or_default() {
+                match self.fits(builtin, &args, span) {
+                    Ok(positions) => {
+                        let mut types = vec![None; builtin.params.len().max(args.len())];
+                        for (arg, position) in args.iter().zip(&positions) {
+                            types[*position] = Some(arg.value.ty.clone());
+                        }
+                        types[0] = Some(match family {
+                            "line" => Ty::Line,
+                            "label" => Ty::Label,
+                            "box" => Ty::Box,
+                            _ => Ty::Unknown,
+                        });
+                        let new = builtin.ret.ty(&types);
+                        ty = Some(match ty {
+                            Some(ty) => ty.join(new),
+                            None => new,
+                        });
+                        methods.push(Method {
+                            family,
+                            builtin,
+                            positions,
+                        });
+                    }
+                    Err(other) => error = error.or(Some(other)),
+                }
+            }
+        }
+        let Some(ty) = ty else {
+            match error {
+                Some((message, span)) => self.semantic(message, span),
+                // The value can have a type that Barscope does not have, for example `table`.
+                None => self.unsupported(&format!("the method '{}'", name.name), name.span),
+            }
+            return self.failed(span);
+        };
+        let kind = CKind::Method {
+            name: name.name.clone(),
+            methods,
+            child: site - ctx.first_site,
+            args: args.into_iter().map(|arg| arg.value.expr).collect(),
+        };
+        Typed::new(kind, span, ty)
     }
 
     fn args(&mut self, ctx: &mut Ctx, args: &'a [Arg]) -> Vec<CArg<'a>> {
@@ -1366,8 +1600,8 @@ impl<'a> Checker<'a> {
                 let message = format!(
                     "the argument '{}' of '{name}' must be {}, but it is {}",
                     param.name.name,
-                    with_article(&declared),
-                    with_article(ty)
+                    declared.with_article(),
+                    ty.with_article()
                 );
                 self.semantic(message, expr.span);
             }
@@ -1493,15 +1727,26 @@ impl<'a> Checker<'a> {
                 return Err((message, span));
             }
         }
+        // The array of the call decides the type of an item.
+        let first = args.iter().zip(&positions).find(|(_, index)| **index == 0);
+        let elem = match first.map(|(arg, _)| &arg.value.ty) {
+            Some(Ty::Array(elem)) => Some(*elem),
+            _ => None,
+        };
         for (arg, position) in args.iter().zip(&positions) {
             let last = builtin.params.len() - 1;
             let param = &builtin.params[(*position).min(last)];
-            if !self.accepts(param, &arg.value.ty) {
+            let kind = match (param.kind, elem) {
+                (Kind::Item, Some(elem)) => Kind::Elem(elem),
+                (Kind::Item, None) => Kind::Any,
+                (kind, _) => kind,
+            };
+            if !self.accepts(kind, &arg.value.ty) {
                 let message = format!(
                     "the argument '{}' of '{name}' must be {}, but it is {}",
                     param.name,
-                    kind_name(param.kind),
-                    with_article(&arg.value.ty)
+                    kind_name(kind),
+                    arg.value.ty.with_article()
                 );
                 return Err((message, arg.value.expr.span));
             }
@@ -1509,20 +1754,24 @@ impl<'a> Checker<'a> {
         Ok(positions)
     }
 
-    fn accepts(&self, param: &BuiltinParam, ty: &Ty) -> bool {
+    fn accepts(&self, kind: Kind, ty: &Ty) -> bool {
         if ty.is_open() {
-            return param.kind != Kind::Options;
+            return kind != Kind::Options;
         }
-        match param.kind {
+        match kind {
             Kind::Num => ty.is_num(),
             Kind::Cond => *ty == Ty::Bool || (ty.is_num() && self.version < 6),
             Kind::Str => *ty == Ty::Str,
             Kind::Color => *ty == Ty::Color,
-            Kind::Any => !matches!(ty, Ty::Void | Ty::Tuple(_) | Ty::Plot | Ty::Hline),
+            Kind::Any | Kind::Item => !matches!(ty, Ty::Void | Ty::Tuple(_) | Ty::Plot | Ty::Hline),
             Kind::Member(family) => *ty == Ty::Member(family),
             Kind::Plot => *ty == Ty::Plot,
             Kind::Hline => *ty == Ty::Hline,
             Kind::Options => matches!(ty, Ty::Tuple(_)),
+            Kind::Array(items) => matches!(ty, Ty::Array(elem) if items.accepts(*elem)),
+            Kind::Elem(elem) => elem.accepts(ty),
+            // User manual, page "Text and shapes", section "Text formatting".
+            Kind::Size => *ty == Ty::Member("size") || (*ty == Ty::Int && self.version >= 6),
         }
     }
 
@@ -1547,6 +1796,14 @@ impl<'a> Checker<'a> {
             self.semantic(message, span);
             return self.failed(span);
         }
+        for (param, arg) in builtin.params.iter().zip(&args) {
+            if let Some(arg) = arg
+                && param.is_unsupported
+                && !matches!(arg.constant, Some(Const::Bool(false) | Const::Na))
+            {
+                self.unsupported(param.name, arg.expr.span);
+            }
+        }
         match builtin.action {
             Action::Ignored => self.constant(Const::Na, Ty::Void, span),
             Action::Unsupported(feature) => {
@@ -1562,7 +1819,7 @@ impl<'a> Checker<'a> {
                 }
                 self.runtime_call(ctx, builtin, args, ty, site, span)
             }
-            Action::Series(_) | Action::Average(_) => {
+            Action::Series(_) | Action::Average(_) | Action::Object(_) => {
                 self.runtime_call(ctx, builtin, args, ty, site, span)
             }
         }
@@ -1670,9 +1927,18 @@ impl<'a> Checker<'a> {
         let name = text("shorttitle").or_else(|| text("title"));
         let overlay = values.get("overlay").map(Const::value);
         let overlay = overlay.and_then(|value| value.as_condition());
+        let count = |name: &str| {
+            let value = values.get(name).map(Const::value);
+            Limits::count(value.and_then(|value| value.as_int()))
+        };
         self.header = Some(Header {
             name: name.unwrap_or_else(|| self.fallback_name.to_string()),
             overlay: overlay.unwrap_or(false),
+            limits: Limits {
+                lines: count("max_lines_count"),
+                labels: count("max_labels_count"),
+                boxes: count("max_boxes_count"),
+            },
         });
         if has_timeframe {
             self.unsupported("indicator(timeframe = ...)", span);
@@ -1810,14 +2076,6 @@ impl<'a> Checker<'a> {
             }
             .to_string(),
         };
-        let mut params = builtin.params.iter();
-        let overlay = params.position(|param| param.name == "force_overlay");
-        let overlay = overlay.and_then(|index| args[index].as_ref());
-        if let Some(overlay) = overlay
-            && overlay.constant != Some(Const::Bool(false))
-        {
-            self.unsupported("force_overlay", overlay.expr.span);
-        }
         let name = unique(title, |name| {
             self.outputs.iter().any(|other| other.name == name)
         });
@@ -1850,16 +2108,45 @@ fn joined(path: &[Ident]) -> String {
     names.join(".")
 }
 
+/// The type for a type name, or `None` if the name is not correct.
 fn simple_type(ty: &TypeRef) -> Option<Ty> {
-    match ty.path[0].name.as_str() {
-        _ if ty.is_collection => None,
-        "int" => Some(Ty::Int),
-        "float" => Some(Ty::Float),
-        "bool" => Some(Ty::Bool),
-        "string" => Some(Ty::Str),
-        "color" => Some(Ty::Color),
-        _ => None,
+    let name = joined(&ty.path);
+    if !ty.is_collection {
+        return named_type(&name);
     }
+    let elem = match ty.args.as_slice() {
+        [] => named_type(&name)?,
+        [arg] if name == "array" => simple_type(arg)?,
+        _ => return None,
+    };
+    ElemType::of(&elem).map(Ty::Array)
+}
+
+fn named_type(name: &str) -> Option<Ty> {
+    Some(match name {
+        "int" => Ty::Int,
+        "float" => Ty::Float,
+        "bool" => Ty::Bool,
+        "string" => Ty::Str,
+        "color" => Ty::Color,
+        "line" => Ty::Line,
+        "label" => Ty::Label,
+        "box" => Ty::Box,
+        _ => return None,
+    })
+}
+
+/// The kind of the objects in `line.all`, `label.all`, or `box.all`.
+fn all_objects(name: &str) -> Option<ElemType> {
+    let kind = named_type(name.strip_suffix(".all")?)?;
+    ElemType::of(&kind).filter(|_| matches!(kind, Ty::Line | Ty::Label | Ty::Box))
+}
+
+/// True for a built-in variable or constant.
+fn is_builtin_value(name: &str, version: u32) -> bool {
+    vars::find(name).is_some()
+        || builtins::constant(name, version).is_some()
+        || all_objects(name).is_some()
 }
 
 fn is_comparison(op: BinOp) -> bool {
@@ -1885,17 +2172,6 @@ fn symbol(op: BinOp) -> &'static str {
     }
 }
 
-fn with_article(ty: &Ty) -> String {
-    match ty {
-        Ty::Na => "na".to_string(),
-        Ty::Void => "a call with no value".to_string(),
-        Ty::Int => "an int".to_string(),
-        Ty::Hline => "an hline".to_string(),
-        Ty::Unknown | Ty::Error => "an unknown value".to_string(),
-        other => format!("a {}", other.name()),
-    }
-}
-
 fn kind_name(kind: Kind) -> String {
     match kind {
         Kind::Num => "a number".to_string(),
@@ -1907,5 +2183,9 @@ fn kind_name(kind: Kind) -> String {
         Kind::Plot => "a plot".to_string(),
         Kind::Hline => "an hline".to_string(),
         Kind::Options => "a list of options".to_string(),
+        Kind::Array(items) => items.name().to_string(),
+        Kind::Elem(elem) => elem.ty().with_article(),
+        Kind::Item => "an item of the array".to_string(),
+        Kind::Size => "a constant of size".to_string(),
     }
 }

@@ -1,8 +1,9 @@
 //! `str.*`.
 
+use super::array::{self, ElemType};
 use super::math::round_to_tick;
 use super::{Args, Builtin, Cx, Fault, Kind, Param, Ret};
-use crate::value::{Const, Ty, Value};
+use crate::value::{Const, MAX_TEXT, Ty, Value, text_limit};
 
 type Result = std::result::Result<Value, Fault>;
 
@@ -120,7 +121,26 @@ pub static FUNCTIONS: &[Builtin] = &[
         let value = text.parse().ok().filter(|_| is_number);
         Ok(Value::num(value.unwrap_or(f64::NAN)))
     }),
+    Builtin::series(
+        "str.split",
+        &[
+            Param::new("string", Kind::Str),
+            Param::new("separator", Kind::Str),
+        ],
+        Ret::Array(ElemType::Str),
+        |cx, args| {
+            let text = args.text(0).unwrap_or_default();
+            match args.text(1).filter(|separator| !separator.is_empty()) {
+                Some(separator) => array::of_texts(cx, text.split(&*separator)),
+                // `split` would give an empty string before the first and after the last character.
+                None => array::of_texts(cx, text.split("").filter(|part| !part.is_empty())),
+            }
+        },
+    ),
 ];
+
+/// The default format of a number.
+const DEFAULT_PATTERN: &str = "#.########";
 
 /// The formats are strings, so that a script can use them and patterns in the same way.
 pub fn constant(name: &str) -> Option<(Const, Ty)> {
@@ -146,6 +166,7 @@ fn to_string(cx: &mut Cx, args: &Args) -> Result {
         Value::Str(_) => return Ok(value),
         Value::Bool(value) => return Ok(Value::str(if *value { "true" } else { "false" })),
         Value::Na => return Ok(Value::str(NA)),
+        Value::Array(_) => return Err(Fault::unsupported("str.tostring with an array")),
         _ => {
             return Err("str.tostring accepts a number, a bool, or a string"
                 .to_string()
@@ -153,7 +174,7 @@ fn to_string(cx: &mut Cx, args: &Args) -> Result {
         }
     };
     let text = match format.as_deref() {
-        None => pattern(number, "#.########"),
+        None => pattern(number, DEFAULT_PATTERN),
         Some("mintick") => {
             let tick = cx.env.tick_size();
             let decimals = tick_decimals(tick);
@@ -168,6 +189,26 @@ fn to_string(cx: &mut Cx, args: &Args) -> Result {
         Some(format) => pattern(number, format),
     };
     Ok(Value::str(&text))
+}
+
+/// Joins the items of an array. A number has the default format of `str.tostring`.
+pub(super) fn join(items: &[Value], separator: &str) -> Result {
+    let mut result = String::new();
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            result.push_str(separator);
+        }
+        match item {
+            Value::Str(text) => result.push_str(text),
+            Value::Na => result.push_str(NA),
+            number => result.push_str(&pattern(number.as_f64(), DEFAULT_PATTERN)),
+        }
+        // Without this check, a large array could use all memory.
+        if result.len() > MAX_TEXT {
+            return Err(text_limit().into());
+        }
+    }
+    Ok(Value::str(&result))
 }
 
 /// The count of decimals of the price step.

@@ -2,6 +2,10 @@
 #
 # `path` and `bars` are relative to this folder. A case counts for each area in `areas`.
 # Each script starts with the calculation of its expected values.
+#
+# `objects` has all lines, labels, and boxes of the output, in order. The suite compares only the
+# fields that an object states. An x value is a bar index, or a time if `x_is_time` is true. A name
+# such as `style = "LabelDown"` is the name of the value in `barscope-core`.
 
 [[script]]
 path = "scripts/ta_sma_basic.pine"
@@ -604,3 +608,371 @@ bars = "bars/ten.csv"
 code = "Unsupported"
 line = 4
 column = 5
+
+[[script]]
+path = "scripts/array_growth.pine"
+areas = ["v6", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Size" = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+"Average" = [10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0, 14.5]
+"First" = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+"Last" = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+
+[[script]]
+path = "scripts/array_window.pine"
+areas = ["v5", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Sum" = [10.0, 21.0, 33.0, 36.0, 39.0, 42.0, 45.0, 48.0, 51.0, 54.0]
+"Highest" = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Lowest" = [10.0, 10.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0]
+
+[[script]]
+path = "scripts/array_alias.pine"
+areas = ["v6", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"First name" = [6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0]
+"Second name" = [6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0]
+"Copy" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Same" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/array_sort_join.pine"
+areas = ["v5", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Sum" = [6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5]
+"Ascending" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Descending" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Reversed" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/array_loop.pine"
+areas = ["v6", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Sum" = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0]
+"Weighted" = [8.0, 11.0, 14.0, 17.0, 20.0, 23.0, 26.0, 29.0, 32.0, 35.0]
+"Found" = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+
+[[script]]
+path = "scripts/array_edit.pine"
+areas = ["v5", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Removed" = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+"First 2" = [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0]
+"Has 5" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Slice" = [19.0, 19.0, 19.0, 19.0, 19.0, 19.0, 19.0, 19.0, 19.0, 19.0]
+"Sum" = [20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0]
+"Size" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+[[script]]
+path = "scripts/array_negative_index.pine"
+areas = ["v6", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Last" = [30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0]
+"First" = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+"Changed" = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+"New" = [7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0, 7.0]
+"Removed" = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+"Size" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+
+[[script]]
+path = "scripts/array_history.pine"
+areas = ["v6", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Before" = [nan, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]
+"Difference" = [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/array_split.pine"
+areas = ["v6", "array"]
+bars = "bars/ten.csv"
+[script.expect.plots]
+"Parts" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Total" = [27.0, 27.0, 27.0, 27.0, 27.0, 27.0, 27.0, 27.0, 27.0, 27.0]
+"Joined" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/line_follow_close.pine"
+areas = ["v5", "line"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "line", x1 = 0, y1 = 10, x2 = 9, y2 = 19, extend = "none", width = 1, style = "Firm", color = "#2962FFFF" },
+]
+
+[[script]]
+path = "scripts/line_limit.pine"
+areas = ["v6", "line"]
+bars = "bars/sixty.csv"
+[script.expect]
+objects = [
+    { kind = "line", x1 = 10, y1 = 99, x2 = 10, y2 = 102 },
+    { kind = "line", x1 = 11, y1 = 100, x2 = 11, y2 = 103 },
+    { kind = "line", x1 = 12, y1 = 101, x2 = 12, y2 = 104 },
+    { kind = "line", x1 = 13, y1 = 102, x2 = 13, y2 = 105 },
+    { kind = "line", x1 = 14, y1 = 103, x2 = 14, y2 = 106 },
+    { kind = "line", x1 = 15, y1 = 104, x2 = 15, y2 = 107 },
+    { kind = "line", x1 = 16, y1 = 103, x2 = 16, y2 = 106 },
+    { kind = "line", x1 = 17, y1 = 102, x2 = 17, y2 = 105 },
+    { kind = "line", x1 = 18, y1 = 101, x2 = 18, y2 = 104 },
+    { kind = "line", x1 = 19, y1 = 100, x2 = 19, y2 = 103 },
+    { kind = "line", x1 = 20, y1 = 100, x2 = 20, y2 = 103 },
+    { kind = "line", x1 = 21, y1 = 101, x2 = 21, y2 = 104 },
+    { kind = "line", x1 = 22, y1 = 102, x2 = 22, y2 = 105 },
+    { kind = "line", x1 = 23, y1 = 103, x2 = 23, y2 = 106 },
+    { kind = "line", x1 = 24, y1 = 104, x2 = 24, y2 = 107 },
+    { kind = "line", x1 = 25, y1 = 105, x2 = 25, y2 = 108 },
+    { kind = "line", x1 = 26, y1 = 104, x2 = 26, y2 = 107 },
+    { kind = "line", x1 = 27, y1 = 103, x2 = 27, y2 = 106 },
+    { kind = "line", x1 = 28, y1 = 102, x2 = 28, y2 = 105 },
+    { kind = "line", x1 = 29, y1 = 101, x2 = 29, y2 = 104 },
+    { kind = "line", x1 = 30, y1 = 101, x2 = 30, y2 = 104 },
+    { kind = "line", x1 = 31, y1 = 102, x2 = 31, y2 = 105 },
+    { kind = "line", x1 = 32, y1 = 103, x2 = 32, y2 = 106 },
+    { kind = "line", x1 = 33, y1 = 104, x2 = 33, y2 = 107 },
+    { kind = "line", x1 = 34, y1 = 105, x2 = 34, y2 = 108 },
+    { kind = "line", x1 = 35, y1 = 106, x2 = 35, y2 = 109 },
+    { kind = "line", x1 = 36, y1 = 105, x2 = 36, y2 = 108 },
+    { kind = "line", x1 = 37, y1 = 104, x2 = 37, y2 = 107 },
+    { kind = "line", x1 = 38, y1 = 103, x2 = 38, y2 = 106 },
+    { kind = "line", x1 = 39, y1 = 102, x2 = 39, y2 = 105 },
+    { kind = "line", x1 = 40, y1 = 102, x2 = 40, y2 = 105 },
+    { kind = "line", x1 = 41, y1 = 103, x2 = 41, y2 = 106 },
+    { kind = "line", x1 = 42, y1 = 104, x2 = 42, y2 = 107 },
+    { kind = "line", x1 = 43, y1 = 105, x2 = 43, y2 = 108 },
+    { kind = "line", x1 = 44, y1 = 106, x2 = 44, y2 = 109 },
+    { kind = "line", x1 = 45, y1 = 107, x2 = 45, y2 = 110 },
+    { kind = "line", x1 = 46, y1 = 106, x2 = 46, y2 = 109 },
+    { kind = "line", x1 = 47, y1 = 105, x2 = 47, y2 = 108 },
+    { kind = "line", x1 = 48, y1 = 104, x2 = 48, y2 = 107 },
+    { kind = "line", x1 = 49, y1 = 103, x2 = 49, y2 = 106 },
+    { kind = "line", x1 = 50, y1 = 103, x2 = 50, y2 = 106 },
+    { kind = "line", x1 = 51, y1 = 104, x2 = 51, y2 = 107 },
+    { kind = "line", x1 = 52, y1 = 105, x2 = 52, y2 = 108 },
+    { kind = "line", x1 = 53, y1 = 106, x2 = 53, y2 = 109 },
+    { kind = "line", x1 = 54, y1 = 107, x2 = 54, y2 = 110 },
+    { kind = "line", x1 = 55, y1 = 108, x2 = 55, y2 = 111 },
+    { kind = "line", x1 = 56, y1 = 107, x2 = 56, y2 = 110 },
+    { kind = "line", x1 = 57, y1 = 106, x2 = 57, y2 = 109 },
+    { kind = "line", x1 = 58, y1 = 105, x2 = 58, y2 = 108 },
+    { kind = "line", x1 = 59, y1 = 104, x2 = 59, y2 = 107 },
+]
+
+[[script]]
+path = "scripts/line_styles.pine"
+areas = ["v6", "line"]
+bars = "bars/ten.csv"
+[script.expect]
+pane = "upper"
+objects = [
+    { kind = "line", x1 = 0, y1 = 10, x2 = 5, y2 = 15, extend = "right", color = "#FF0000FF", style = "MediumDash", width = 3 },
+    { kind = "line", x1 = 0, y1 = 11, x2 = 5, y2 = 16, extend = "both", color = "#00FF0080", style = "Points", width = 2 },
+    { kind = "line", x1 = 3, y1 = 1, x2 = 4, y2 = 2, extend = "left", color = "#00FF0080", style = "Firm", width = 2 },
+]
+
+[[script]]
+path = "scripts/line_get_price.pine"
+areas = ["v5", "line"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "line", x1 = 2, y1 = 20, x2 = 4, y2 = 30 },
+]
+[script.expect.plots]
+"Price" = [10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0]
+"Bars" = [6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0]
+"Height" = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+
+[[script]]
+path = "scripts/line_delete_before.pine"
+areas = ["v5", "line"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "line", x1 = 8, y1 = 18, x2 = 9, y2 = 19 },
+]
+
+[[script]]
+path = "scripts/line_time.pine"
+areas = ["v6", "line"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "line", x_is_time = true, x1 = 1736139600000, y1 = 10, x2 = 1737176400000, y2 = 19 },
+]
+
+[[script]]
+path = "scripts/line_cleanup.pine"
+areas = ["v6", "line", "array"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "line", x1 = 7, y1 = 15, x2 = 7, y2 = 18 },
+    { kind = "line", x1 = 8, y1 = 16, x2 = 8, y2 = 19 },
+    { kind = "line", x1 = 9, y1 = 17, x2 = 9, y2 = 20 },
+]
+[script.expect.plots]
+"In the array" = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.0, 1.0, 2.0, 3.0]
+"On the chart" = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.0, 1.0, 2.0, 3.0]
+
+[[script]]
+path = "scripts/label_last_three.pine"
+areas = ["v6", "label"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "label", x = 7, y = 17, text = "17", style = "LabelDown", yloc = "Price", size = "Medium", text_color = "#FFFFFFFF" },
+    { kind = "label", x = 8, y = 18, text = "18", style = "LabelDown", yloc = "Price", size = "Medium", text_color = "#FFFFFFFF" },
+    { kind = "label", x = 9, y = 19, text = "19", style = "LabelDown", yloc = "Price", size = "Medium", text_color = "#FFFFFFFF" },
+]
+
+[[script]]
+path = "scripts/label_pivots.pine"
+areas = ["v5", "label", "ta", "array"]
+bars = "bars/sixty.csv"
+[script.expect]
+objects = [
+    { kind = "label", x = 35, y = 109, text = "109", text_color = "#363A45FF" },
+    { kind = "label", x = 45, y = 110, text = "110" },
+    { kind = "label", x = 55, y = 111, text = "111" },
+]
+
+[[script]]
+path = "scripts/label_setters.pine"
+areas = ["v5", "label"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "label", x = 9, y = 19, text = "Close 19", color = "#112233FF", text_color = "#445566FF", style = "TriangleUp", size = "Large" },
+]
+[script.expect.plots]
+"Bar" = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+"Price" = [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+"Length" = [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0]
+
+[[script]]
+path = "scripts/label_yloc.pine"
+areas = ["v6", "label"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "label", x = 9, text = "Above", yloc = "AboveBar", style = "ArrowDown" },
+    { kind = "label", x = 9, text = "Below", yloc = "BelowBar", style = "ArrowUp" },
+]
+
+[[script]]
+path = "scripts/label_deleted.pine"
+areas = ["v5", "label"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = []
+[script.expect.plots]
+"No position" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"No text" = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+"Labels" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+[[script]]
+path = "scripts/label_time.pine"
+areas = ["v6", "label"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "label", x_is_time = true, x = 1736269200000, y = 12.5, text = "Noon", style = "TextOnly", size = "Small" },
+]
+
+[[script]]
+path = "scripts/label_copy.pine"
+areas = ["v6", "label"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "label", x = 3, y = 13, text = "B", style = "LabelLeft" },
+    { kind = "label", x = 4, y = 13, text = "A", style = "LabelLeft" },
+    { kind = "label", x = 4, y = 13, text = "A", style = "LabelCenter" },
+]
+
+[[script]]
+path = "scripts/box_range.pine"
+areas = ["v5", "box", "ta"]
+bars = "bars/ten.csv"
+[script.expect]
+pane = "upper"
+objects = [
+    { kind = "box", left = 3, top = 18, right = 7, bottom = 11, border_color = "#787B86FF", bg_color = "#787B8600", border_width = 1, text = "Range", text_color = "#363A45FF" },
+]
+
+[[script]]
+path = "scripts/box_deleted.pine"
+areas = ["v6", "box"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = []
+[script.expect.plots]
+"Boxes" = [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+[[script]]
+path = "scripts/box_follow.pine"
+areas = ["v6", "box"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "box", left = 4, top = 19, right = 9, bottom = 12, extend = "right", border_color = "#2962FFFF", bg_color = "#2962FFFF" },
+]
+
+[[script]]
+path = "scripts/box_limit.pine"
+areas = ["v5", "box"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "box", left = 8, top = 19, right = 9, bottom = 16 },
+]
+
+[[script]]
+path = "scripts/box_setters.pine"
+areas = ["v6", "box"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "box", left = 5, top = 15, right = 8, bottom = 10, border_color = "#010203FF", border_width = 4, border_style = "MediumDash", bg_color = "#04050607", text = "Zone", text_color = "#0A0B0CFF", extend = "both" },
+    { kind = "box", left = 6, top = 15, right = 8, bottom = 10, border_width = 0, text = "Zone" },
+]
+
+[[script]]
+path = "scripts/box_getters.pine"
+areas = ["v5", "box"]
+bars = "bars/ten.csv"
+[script.expect]
+objects = [
+    { kind = "box", left = 1, top = 30, right = 4, bottom = 10 },
+]
+[script.expect.plots]
+"Width" = [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
+"Height" = [20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0]
+"Middle" = [20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0]
+
+[[script]]
+path = "scripts/objects_order.pine"
+areas = ["v6", "line", "label", "box"]
+bars = "bars/ten.csv"
+[script.expect]
+pane = "upper"
+objects = [
+    { kind = "box", left = 8, top = 20, right = 9, bottom = 17 },
+    { kind = "line", x1 = 8, y1 = 18, x2 = 9, y2 = 19 },
+    { kind = "label", x = 9, y = 19, text = "L" },
+]
+
+[[script]]
+path = "scripts/err_force_overlay.pine"
+areas = ["v6", "line"]
+bars = "bars/ten.csv"
+[script.expect]
+diagnostic = { code = "Unsupported", line = 5, column = 59 }

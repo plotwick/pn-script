@@ -1,0 +1,10 @@
+// The label is deleted, so the setter does nothing and the getters give na.
+//@version=5
+indicator("Deleted label")
+l = label.new(bar_index, close, "A")
+label.delete(l)
+label.set_text(l, "B")
+label.delete(l)
+plot(na(label.get_x(l)) ? 1 : 0, "No position")
+plot(na(label.get_text(l)) ? 1 : 0, "No text")
+plot(array.size(label.all), "Labels")

@@ -308,10 +308,16 @@ fn the_message_names_the_feature() {
         "a = 1\nb = 2\nc = 3\nd = 4\nt = table.new(position.top_right, 1, 1)",
     );
     one_error(&source, Unsupported, 7, 5, "table is not supported");
-    unsupported("x = array.new<float>(0)", 5, "array");
-    unsupported("float[] x = na", 1, "array");
-    unsupported("x = line.new(0, 1, 2, 3)", 5, "line");
-    unsupported("var label x = na", 5, "label");
+    unsupported("x = array.new<table>(0)", 15, "table");
+    unsupported("matrix<float> x = na", 1, "matrix");
+    unsupported("map<string, float> x = na", 1, "map");
+    unsupported("linefill[] x = na", 1, "linefill");
+    unsupported(
+        "x = array.covariance(array.from(1), array.from(2))",
+        5,
+        "array.covariance",
+    );
+    unsupported("x = array.from(1), y = x.range()", 26, "array.range");
     unsupported(
         "x = request.security(\"A\", \"D\", close)",
         5,
@@ -319,7 +325,7 @@ fn the_message_names_the_feature() {
     );
     unsupported("x = ta.alma(close, 9, 0.85, 6)", 5, "ta.alma");
     unsupported("x = math.random()", 5, "math.random");
-    unsupported("x = str.split(\"a\", \",\")", 5, "str.split");
+    unsupported("x = str.match(\"a\", \"b\")", 5, "str.match");
     unsupported("x = syminfo.currency", 5, "syminfo.currency");
     unsupported("x = time(\"D\")", 5, "time()");
     unsupported("plotcandle(open, high, low, close)", 1, "plotcandle");
@@ -496,5 +502,158 @@ fn an_item_of_a_tuple_is_a_plain_value() {
         "[a, b] = close",
         10,
         "2 names need a tuple of 2, but this is a float",
+    );
+}
+
+#[test]
+fn an_array_error_has_the_index_and_the_size() {
+    let source = script(6, "a = array.from(1, 2, 3)\nplot(array.get(a, 5))");
+    let message = "the index 5 of array.get is out of range, because the array has 3 items (bar 0)";
+    one_error(&source, Runtime, 4, 6, message);
+    // Only version 6 counts a negative index from the end.
+    let body = "a = array.from(1, 2, 3)\nplot(a.get(-1))";
+    run(&script(6, body), &[1.0]);
+    let message =
+        "the index -1 of array.get is out of range, because the array has 3 items (bar 0)";
+    one_error(&script(5, body), Runtime, 4, 6, message);
+    let source = script(
+        6,
+        "var a = array.new<float>(3)\nif bar_index == 1\n    a.remove(7)",
+    );
+    let message =
+        "the index 7 of array.remove is out of range, because the array has 3 items (bar 1)";
+    one_error(&source, Runtime, 5, 5, message);
+}
+
+#[test]
+fn an_empty_array_has_no_item_to_read() {
+    for name in ["pop", "shift", "first", "last"] {
+        let source = script(6, &format!("a = array.new<float>(0)\nx = a.{name}()"));
+        let message = format!("array.{name} cannot read an empty array (bar 0)");
+        one_error(&source, Runtime, 4, 5, &message);
+    }
+}
+
+#[test]
+fn a_write_to_a_slice_is_not_supported() {
+    let source = script(
+        6,
+        "a = array.from(1, 2, 3)\nb = a.slice(0, 2)\nplot(b.sum())\nb.push(4)",
+    );
+    let message = "write to an array slice is not supported (bar 0)";
+    one_error(&source, Runtime, 6, 1, message);
+    let source = script(6, "x = line.all\nx.clear()");
+    let message = "the array line.all is read-only (bar 0)";
+    one_error(&source, Runtime, 4, 1, message);
+}
+
+#[test]
+fn an_array_has_a_maximum_size() {
+    let message = "an array has more than 100000 items (bar 0)";
+    runtime("a = array.new<int>(100001, 0)", 5, message);
+}
+
+#[test]
+fn a_wrong_item_names_both_types() {
+    let source = script(6, "a = array.new<int>()\na.push(\"x\")");
+    let message = "the argument 'value' of 'array.push' must be an int, but it is a string";
+    one_error(&source, Semantic, 4, 8, message);
+    let source = script(6, "a = array.new_string()\narray.set(a, 0, 1.5)");
+    let message = "the argument 'value' of 'array.set' must be a string, but it is a float";
+    one_error(&source, Semantic, 4, 17, message);
+    // The type of `x` is not known before the run.
+    let source = script(
+        6,
+        "x = if close > 0\n    \"text\"\nelse\n    1\na = array.new<int>()\na.push(x)",
+    );
+    let message = "an array<int> cannot get a string (bar 0)";
+    one_error(&source, Runtime, 8, 1, message);
+    let message = "the array<float> variable 'x' cannot get an array<int>";
+    semantic(6, "array<float> x = array.new<int>()", 18, message);
+}
+
+#[test]
+fn an_array_type_must_be_correct() {
+    let message = "array.new needs one type, for example array.new<float>()";
+    semantic(6, "x = array.new(3)", 5, message);
+    let message = "the function 'array.from' has no type";
+    semantic(6, "x = array.from<int>(3)", 16, message);
+    let message = "an item of an array cannot be an array<int>";
+    semantic(6, "array<int[]> x = na", 7, message);
+    semantic(6, "point[] x = na", 1, "unknown type 'point'");
+}
+
+#[test]
+fn only_an_array_or_an_object_has_methods() {
+    semantic(6, "close.push(1)", 1, "a float has no methods");
+    let source = script(6, "x = 1 + bar_index\nx.push(1)");
+    one_error(&source, Semantic, 4, 1, "an int has no methods");
+    let source = script(6, "x = if close > 0\n    1\nelse\n    \"text\"\nx.push(1)");
+    one_error(&source, Runtime, 7, 1, "an int has no methods (bar 0)");
+    let source = script(6, "var x = na\nx.push(1)");
+    let message = "array.push needs an array, but this value is na (bar 0)";
+    one_error(&source, Runtime, 4, 1, message);
+    let source = script(
+        6,
+        "x = if close > 0\n    line.new(0, 1, 2, 3)\nelse\n    1\nx.set_text(\"a\")",
+    );
+    one_error(
+        &source,
+        Runtime,
+        7,
+        1,
+        "a line has no method 'set_text' (bar 0)",
+    );
+}
+
+#[test]
+fn a_loop_over_a_different_value_is_an_error() {
+    let message = "a 'for ... in' loop needs an array, but this value is a float";
+    semantic(6, "for x in close\n    x", 10, message);
+    let source = script(6, "float[] a = na\nfor x in a\n    x");
+    let message = "a 'for ... in' loop needs an array, but this value is na (bar 0)";
+    one_error(&source, Runtime, 4, 10, message);
+}
+
+#[test]
+fn an_object_function_needs_the_correct_object() {
+    let source = script(6, "x = line.new(0, 1, 2, 3)\nlabel.delete(x)");
+    let message = "the argument 'id' of 'label.delete' must be a label, but it is a line";
+    one_error(&source, Semantic, 4, 14, message);
+    let source = script(
+        6,
+        "x = line.new(0, 1, 2, 3, xloc.bar_time)\nplot(line.get_price(x, 1))",
+    );
+    let message = "line.get_price does not accept a line with xloc.bar_time (bar 0)";
+    one_error(&source, Runtime, 4, 6, message);
+}
+
+#[test]
+fn an_object_argument_that_does_not_show_is_not_supported() {
+    unsupported(
+        "line.new(0, 1, 2, 3, force_overlay = true)",
+        38,
+        "force_overlay",
+    );
+    unsupported("label.new(0, 1, tooltip = \"a\")", 27, "tooltip");
+    unsupported(
+        "label.new(0, 1, textalign = text.align_left)",
+        29,
+        "text.align_left",
+    );
+    let font = "label.new(0, 1, text_font_family = font.family_monospace)";
+    unsupported(font, 36, "font.family_monospace");
+    unsupported(
+        "box.new(0, 1, 2, 3, text_halign = text.align_left)",
+        35,
+        "text.align_left",
+    );
+    unsupported("label.new(chart.point.now(), \"a\")", 11, "chart.point");
+    let source = script(6, "x = label.new(0, 1)\nx.set_tooltip(\"a\")");
+    let message = "label.set_tooltip is not supported";
+    one_error(&source, Unsupported, 4, 3, message);
+    run(
+        &script(6, "line.new(0, 1, 2, 3, force_overlay = false)"),
+        &[1.0],
     );
 }

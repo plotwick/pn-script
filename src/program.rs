@@ -6,6 +6,7 @@
 use barscope_core::Span;
 
 use crate::ast::{BinOp, UnOp};
+use crate::builtins::array::ElemType;
 use crate::builtins::input::InputInfo;
 use crate::builtins::vars::Var;
 use crate::builtins::{Action, Builtin};
@@ -128,6 +129,16 @@ pub(crate) enum CKind {
         child: u32,
         args: Vec<Option<CExpr>>,
     },
+    /// `line.all`, `label.all`, or `box.all`.
+    AllObjects(ElemType),
+    /// A method call on a value whose type is not known before the run.
+    Method {
+        name: String,
+        methods: Vec<Method>,
+        child: u32,
+        /// The first one is the value that has the method. The order is that of the script.
+        args: Vec<CExpr>,
+    },
     Output {
         index: u32,
         args: Vec<Option<CExpr>>,
@@ -145,6 +156,14 @@ pub(crate) enum CKind {
         body: CBlock,
         is_bool: bool,
     },
+    ForIn {
+        /// The variable for the index.
+        index: Option<SlotRef>,
+        item: SlotRef,
+        iter: Box<CExpr>,
+        body: CBlock,
+        is_bool: bool,
+    },
     While {
         cond: Box<CExpr>,
         body: CBlock,
@@ -155,6 +174,16 @@ pub(crate) enum CKind {
         arms: Vec<(Option<CExpr>, CBlock)>,
         is_bool: bool,
     },
+}
+
+/// One function that a method call can select.
+#[derive(Debug)]
+pub(crate) struct Method {
+    /// The namespace, which is also the kind of the value: `array`, `line`, `label`, or `box`.
+    pub family: &'static str,
+    pub builtin: &'static Builtin,
+    /// The position of the parameter for each argument.
+    pub positions: Vec<usize>,
 }
 
 const _: () = {

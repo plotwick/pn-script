@@ -12,6 +12,7 @@ mod check;
 mod engine;
 mod eval;
 mod lexer;
+mod objects;
 mod output;
 mod parser;
 mod program;

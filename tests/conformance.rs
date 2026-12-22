@@ -8,17 +8,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use barscope_core::{
-    BarSeries, CompileOptions, Diagnostic, InputValue, InputValues, Pane, ScriptEngine,
-    StudyOutput, read_bars_csv,
+    BarSeries, Color, CompileOptions, Diagnostic, DrawObject, InputValue, InputValues, Pane,
+    ScriptEngine, StudyOutput, XCoord, read_bars_csv,
 };
 use barscope_pine::{PineEngine, version};
 use common::Data;
 use serde::Deserialize;
 
 /// Each of these areas must have `MIN_PER_AREA` scripts or more.
-const REQUIRED_AREAS: [&str; 5] = ["v5", "v6", "input", "ta", "math"];
+const REQUIRED_AREAS: [&str; 9] = [
+    "v5", "v6", "input", "ta", "math", "array", "line", "label", "box",
+];
 const MIN_PER_AREA: usize = 4;
-const MIN_TOTAL: usize = 30;
+const MIN_TOTAL: usize = 50;
 
 /// The largest difference between a value and the expected value.
 const TOLERANCE: f64 = 1e-9;
@@ -40,7 +42,7 @@ struct Case {
     #[serde(default = "default_timeframe")]
     timeframe: String,
     #[serde(default)]
-    inputs: BTreeMap<String, Input>,
+    inputs: BTreeMap<String, Field>,
     expect: Expect,
 }
 
@@ -52,15 +54,16 @@ fn default_timeframe() -> String {
     "1d".to_string()
 }
 
-#[derive(Deserialize)]
+/// The value of an input or of a property of an object.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
-enum Input {
+enum Field {
     Bool(bool),
     Number(f64),
     Text(String),
 }
 
-/// A case has plots, or a diagnostic if the script must fail.
+/// A case has plots or objects, or a diagnostic if the script must fail.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Expect {
@@ -69,6 +72,8 @@ struct Expect {
     plots: BTreeMap<String, Vec<f64>>,
     #[serde(default)]
     styles: BTreeMap<String, String>,
+    /// An empty list means that the output must have no object.
+    objects: Option<Vec<BTreeMap<String, Field>>>,
     diagnostic: Option<Position>,
 }
 
@@ -113,9 +118,9 @@ fn check(case: &Case) -> Result<(), String> {
     });
     let inputs = case.inputs.iter().map(|(name, value)| {
         let value = match value {
-            Input::Bool(value) => InputValue::Bool(*value),
-            Input::Number(value) => InputValue::Number(*value),
-            Input::Text(text) => InputValue::Text(text.clone()),
+            Field::Bool(value) => InputValue::Bool(*value),
+            Field::Number(value) => InputValue::Number(*value),
+            Field::Text(text) => InputValue::Text(text.clone()),
         };
         (name.clone(), value)
     });
@@ -162,7 +167,143 @@ fn check(case: &Case) -> Result<(), String> {
             ));
         }
     }
+    if let Some(expected) = &case.expect.objects {
+        compare_objects(&output.objects, expected)?;
+    }
     Ok(())
+}
+
+/// Compares the objects in order, but only the fields that `expected` has.
+fn compare_objects(
+    actual: &[DrawObject],
+    expected: &[BTreeMap<String, Field>],
+) -> Result<(), String> {
+    if actual.len() != expected.len() {
+        let (actual, expected) = (actual.len(), expected.len());
+        return Err(format!("there are {actual} objects and not {expected}"));
+    }
+    for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+        if !expected.contains_key("kind") {
+            return Err(format!(
+                "object {index}: the manifest does not state the kind"
+            ));
+        }
+        let actual = fields(actual);
+        // A wrong kind explains all other differences.
+        let names = expected.keys().filter(|name| *name != "kind");
+        for name in std::iter::once("kind").chain(names.map(String::as_str)) {
+            let Some(value) = actual.get(name) else {
+                return Err(format!("object {index} has no field '{name}'"));
+            };
+            let is_equal = match (value, &expected[name]) {
+                (Field::Number(a), Field::Number(b)) => (a - b).abs() <= TOLERANCE,
+                (a, b) => a == b,
+            };
+            if !is_equal {
+                let expected = &expected[name];
+                return Err(format!(
+                    "object {index}: {name} is {value} and not {expected}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+impl std::fmt::Display for Field {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bool(value) => write!(f, "{value}"),
+            Self::Number(value) => write!(f, "{value}"),
+            Self::Text(text) => write!(f, "{text}"),
+        }
+    }
+}
+
+/// All properties of an object, with the names of the manifest.
+fn fields(object: &DrawObject) -> BTreeMap<&'static str, Field> {
+    let x = |x: &XCoord| match x {
+        XCoord::BarIndex(value) | XCoord::Time(value) => Field::Number(*value as f64),
+    };
+    let is_time = |x: &XCoord| Field::Bool(matches!(x, XCoord::Time(_)));
+    let number = |value: &f64| Field::Number(*value);
+    let width = |value: &u8| Field::Number(f64::from(*value));
+    let text = |text: &str| Field::Text(text.to_string());
+    let name = |value: &dyn std::fmt::Debug| Field::Text(format!("{value:?}"));
+    let color =
+        |Color { r, g, b, a }: &Color| Field::Text(format!("#{r:02X}{g:02X}{b:02X}{a:02X}"));
+    let fields = match object {
+        DrawObject::Line {
+            x1,
+            y1,
+            x2,
+            y2,
+            extend,
+            color: line_color,
+            curve,
+            width: line_width,
+        } => vec![
+            ("kind", text("line")),
+            ("x_is_time", is_time(x1)),
+            ("x1", x(x1)),
+            ("y1", number(y1)),
+            ("x2", x(x2)),
+            ("y2", number(y2)),
+            ("extend", text(&format!("{extend:?}").to_lowercase())),
+            ("color", color(line_color)),
+            ("style", name(curve)),
+            ("width", width(line_width)),
+        ],
+        DrawObject::Label {
+            x: label_x,
+            y,
+            yloc,
+            text: label_text,
+            color: label_color,
+            text_color,
+            style,
+            size,
+        } => vec![
+            ("kind", text("label")),
+            ("x_is_time", is_time(label_x)),
+            ("x", x(label_x)),
+            ("y", number(y)),
+            ("yloc", name(yloc)),
+            ("text", text(label_text)),
+            ("color", color(label_color)),
+            ("text_color", color(text_color)),
+            ("style", name(style)),
+            ("size", name(size)),
+        ],
+        DrawObject::Box {
+            left,
+            top,
+            right,
+            bottom,
+            extend,
+            border_color,
+            border_width,
+            border_curve,
+            bg_color,
+            text: box_text,
+            text_color,
+        } => vec![
+            ("kind", text("box")),
+            ("x_is_time", is_time(left)),
+            ("left", x(left)),
+            ("top", number(top)),
+            ("right", x(right)),
+            ("bottom", number(bottom)),
+            ("extend", text(&format!("{extend:?}").to_lowercase())),
+            ("border_color", color(border_color)),
+            ("border_width", width(border_width)),
+            ("border_style", name(border_curve)),
+            ("bg_color", color(bg_color)),
+            ("text", text(box_text)),
+            ("text_color", color(text_color)),
+        ],
+    };
+    fields.into_iter().collect()
 }
 
 /// Compares two columns. NaN is equal to NaN.
@@ -230,7 +371,7 @@ fn a_suite_with_too_few_scripts_is_an_error() {
     areas.push(vec!["ta".to_string()]);
     assert_eq!(missing(&areas), ["area \"ta\" has 1 scripts, needs 4"]);
     areas.truncate(3);
-    assert!(missing(&areas).contains(&"the suite has 3 scripts, needs 30".to_string()));
+    assert!(missing(&areas).contains(&"the suite has 3 scripts, needs 50".to_string()));
 }
 
 #[test]
@@ -241,6 +382,45 @@ fn a_wrong_value_is_an_error() {
     assert_eq!(error, Err("bar 2 is 3.000001 and not 3".to_string()));
     assert!(compare(&[1.0, 2.0, 3.0], &expected).is_err());
     assert!(compare(&[1.0], &expected).is_err());
+}
+
+#[test]
+fn a_wrong_object_names_its_index_and_its_field() {
+    let line = |x2| DrawObject::Line {
+        x1: XCoord::BarIndex(0),
+        y1: 10.0,
+        x2: XCoord::BarIndex(x2),
+        y2: 19.0,
+        extend: Default::default(),
+        color: Color::rgb(0, 0, 0),
+        curve: Default::default(),
+        width: 1,
+    };
+    let expected = |fields: &[(&str, Field)]| -> BTreeMap<String, Field> {
+        let fields = fields.iter().cloned();
+        fields
+            .map(|(name, value)| (name.to_string(), value))
+            .collect()
+    };
+    let kind = |kind: &str| ("kind", Field::Text(kind.to_string()));
+    let good = expected(&[kind("line"), ("x2", Field::Number(9.0))]);
+    let cases = [
+        (vec![line(9)], Ok(())),
+        (vec![line(8)], Err("object 0: x2 is 8 and not 9")),
+        (vec![], Err("there are 0 objects and not 1")),
+    ];
+    for (actual, result) in cases {
+        let result = result.map_err(str::to_string);
+        assert_eq!(
+            compare_objects(&actual, std::slice::from_ref(&good)),
+            result
+        );
+    }
+    let error = compare_objects(&[line(9)], &[expected(&[kind("box")])]);
+    assert_eq!(error, Err("object 0: kind is line and not box".to_string()));
+    let unknown = expected(&[kind("line"), ("x3", Field::Number(9.0))]);
+    let error = compare_objects(&[line(9)], &[unknown]);
+    assert_eq!(error, Err("object 0 has no field 'x3'".to_string()));
 }
 
 #[test]
@@ -268,9 +448,9 @@ fn the_manifest_agrees_with_the_script_files() {
             "{}",
             case.path
         );
-        let has_plots = !case.expect.plots.is_empty();
+        let has_output = !case.expect.plots.is_empty() || case.expect.objects.is_some();
         assert!(
-            has_plots != case.expect.diagnostic.is_some(),
+            has_output != case.expect.diagnostic.is_some(),
             "{} expects nothing",
             case.path
         );

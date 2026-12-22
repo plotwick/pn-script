@@ -1,0 +1,20 @@
+// The items are 1, 2, 3, and n, where n is the index of the bar.
+// Sum: 6 + n. Weighted sum: 0 * 1 + 1 * 2 + 2 * 3 + 3 * n = 8 + 3 n.
+// The search stops at the first item that is 3 or more, which is always item 2.
+//@version=6
+indicator("Array loop")
+items = array.from(1, 2, 3, bar_index)
+sum = 0
+for item in items
+    sum += item
+weighted = 0
+for [i, item] in items
+    weighted += i * item
+found = -1
+for [i, item] in items
+    if item >= 3
+        found := i
+        break
+plot(sum, "Sum")
+plot(weighted, "Weighted")
+plot(found, "Found")

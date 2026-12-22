@@ -1,0 +1,6 @@
+// Bar 0 is at 1736139600000. The line starts there and ends one day after bar 9.
+// Bar 9 is at 1737090000000, and one day has 86400000 milliseconds.
+//@version=6
+indicator("Line with times")
+var l = line.new(time, close, time, close, xloc = xloc.bar_time)
+l.set_xy2(time + 86400000, close)

@@ -1,0 +1,8 @@
+// The box is around the bars 3 to 7. The high is the close + 1, and the low is the close - 2.
+// The highest high is that of bar 7: 17 + 1 = 18. The lowest low is that of bar 3: 13 - 2 = 11.
+//@version=5
+indicator("Box range", overlay = true)
+top = ta.highest(high, 5)
+bottom = ta.lowest(low, 5)
+if bar_index == 7
+    box.new(bar_index - 4, top, bar_index, bottom, border_color = color.gray, bgcolor = color.new(color.gray, 100), text = "Range")

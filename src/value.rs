@@ -5,6 +5,7 @@ use std::rc::Rc;
 use barscope_core::Color;
 
 use crate::ast::BinOp;
+use crate::builtins::array::{ArrayRef, ElemType};
 
 /// A value of a running script.
 ///
@@ -24,6 +25,12 @@ pub(crate) enum Value {
     Plot(u32),
     /// The index of an output column that `hline` made.
     Hline(u32),
+    /// Two variables can have the same array.
+    Array(ArrayRef),
+    /// The number of a line in the `ObjectStore`.
+    Line(u32),
+    Label(u32),
+    Box(u32),
 }
 
 /// A value of a compiled script. It has no `Rc`, so that a script can go to a different thread.
@@ -49,7 +56,7 @@ impl Const {
         }
     }
 
-    /// Tuples and plots have no constant.
+    /// Tuples, plots, arrays, and objects have no constant.
     pub fn from_value(value: &Value) -> Option<Self> {
         Some(match value {
             Value::Na => Self::Na,
@@ -58,7 +65,13 @@ impl Const {
             Value::Bool(value) => Self::Bool(*value),
             Value::Str(text) => Self::Str(text.to_string()),
             Value::Color(color) => Self::Color(*color),
-            Value::Tuple(_) | Value::Plot(_) | Value::Hline(_) => return None,
+            Value::Tuple(_)
+            | Value::Plot(_)
+            | Value::Hline(_)
+            | Value::Array(_)
+            | Value::Line(_)
+            | Value::Label(_)
+            | Value::Box(_) => return None,
         })
     }
 }
@@ -92,6 +105,25 @@ impl Value {
 
     pub fn is_na(&self) -> bool {
         matches!(self, Self::Na)
+    }
+
+    /// The type of the value. A constant of a family, for example `size.small`, is a string here.
+    pub fn ty(&self) -> Ty {
+        match self {
+            Self::Na => Ty::Na,
+            Self::Int(_) => Ty::Int,
+            Self::Float(_) => Ty::Float,
+            Self::Bool(_) => Ty::Bool,
+            Self::Str(_) => Ty::Str,
+            Self::Color(_) => Ty::Color,
+            Self::Tuple(items) => Ty::Tuple(items.iter().map(Self::ty).collect()),
+            Self::Plot(_) => Ty::Plot,
+            Self::Hline(_) => Ty::Hline,
+            Self::Array(array) => Ty::Array(array.borrow().elem()),
+            Self::Line(_) => Ty::Line,
+            Self::Label(_) => Ty::Label,
+            Self::Box(_) => Ty::Box,
+        }
     }
 
     /// The number, or NaN if the value is not a number. `true` is 1 and `false` is 0.
@@ -153,6 +185,10 @@ pub(crate) enum Ty {
     Plot,
     Hline,
     Tuple(Vec<Ty>),
+    Array(ElemType),
+    Line,
+    Label,
+    Box,
 }
 
 impl Ty {
@@ -195,6 +231,21 @@ impl Ty {
             Self::Plot => "plot",
             Self::Hline => "hline",
             Self::Tuple(_) => "tuple",
+            Self::Array(elem) => elem.array_name(),
+            Self::Line => "line",
+            Self::Label => "label",
+            Self::Box => "box",
+        }
+    }
+
+    /// The name of the type with its article, for a message.
+    pub fn with_article(&self) -> String {
+        match self {
+            Self::Na => "na".to_string(),
+            Self::Void => "a call with no value".to_string(),
+            Self::Unknown | Self::Error => "an unknown value".to_string(),
+            Self::Int | Self::Hline | Self::Array(_) => format!("an {}", self.name()),
+            other => format!("a {}", other.name()),
         }
     }
 }
@@ -288,6 +339,12 @@ pub(crate) fn compare(op: BinOp, a: &Value, b: &Value) -> Option<bool> {
         (Value::Bool(a), Value::Bool(b)) => return equality(a == b),
         (Value::Str(a), Value::Str(b)) => return equality(a == b),
         (Value::Color(a), Value::Color(b)) => return equality(a == b),
+        // The operators `==` and `!=` accept each type (reference manual). An array and an object
+        // are equal only to themselves.
+        (Value::Array(a), Value::Array(b)) => return equality(Rc::ptr_eq(a, b)),
+        (Value::Line(a), Value::Line(b))
+        | (Value::Label(a), Value::Label(b))
+        | (Value::Box(a), Value::Box(b)) => return equality(a == b),
         // Version 5 changes a number into a bool here.
         (Value::Bool(a), b @ (Value::Int(_) | Value::Float(_)))
         | (b @ (Value::Int(_) | Value::Float(_)), Value::Bool(a)) => {

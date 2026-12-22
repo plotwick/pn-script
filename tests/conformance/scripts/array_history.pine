@@ -1,0 +1,8 @@
+// Each bar makes a new array with its close, so the array of the bar before has the close before.
+// The closes are 10 to 19, so the difference is 1.
+//@version=6
+indicator("Array history")
+float[] now = array.new<float>(1, close)
+before = now[1]
+plot(na(before) ? na : before.get(0), "Before")
+plot(na(before) ? 0 : now.get(0) - before.get(0), "Difference")

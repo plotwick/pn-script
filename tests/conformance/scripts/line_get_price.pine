@@ -1,0 +1,8 @@
+// The line goes from bar 2 at 20 to bar 4 at 30, so it goes up 5 for each bar.
+// It is 20 - 2 * 5 = 10 at bar 0, and 10 + 9 * 5 = 55 at bar 9.
+//@version=5
+indicator("Line price")
+var l = line.new(2, 20, 4, 30)
+plot(line.get_price(l, bar_index), "Price")
+plot(line.get_x1(l) + line.get_x2(l), "Bars")
+plot(line.get_y2(l) - line.get_y1(l), "Height")

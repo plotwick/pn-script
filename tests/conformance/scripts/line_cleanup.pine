@@ -1,0 +1,12 @@
+// The array gets one line for each bar. At bar 6 a loop deletes its 7 lines and makes it empty.
+// The lines of the bars 7, 8, and 9 stay.
+//@version=6
+indicator("Line cleanup")
+var lines = array.new<line>()
+lines.push(line.new(bar_index, low, bar_index, high))
+if bar_index == 6
+    for l in lines
+        l.delete()
+    lines.clear()
+plot(lines.size(), "In the array")
+plot(line.all.size(), "On the chart")

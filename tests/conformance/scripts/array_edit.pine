@@ -1,0 +1,24 @@
+// Start:             5, 6, 7
+// insert(1, 9):      5, 9, 6, 7
+// remove(0) = 5:     9, 6, 7
+// set(2, 4):         9, 6, 4
+// unshift(1):        1, 9, 6, 4
+// concat(2, 2):      1, 9, 6, 4, 2, 2
+// The slice from 1 to 4 has the items 9, 6, and 4, and its sum is 19.
+// fill(0, 4) gives:  1, 9, 6, 4, 0, 0
+//@version=5
+indicator("Array edit")
+a = array.from(5, 6, 7)
+array.insert(a, 1, 9)
+removed = array.remove(a, 0)
+array.set(a, 2, 4)
+array.unshift(a, 1)
+b = array.concat(a, array.new_int(2, 2))
+plot(removed, "Removed")
+plot(array.indexof(b, 2), "First 2")
+plot(array.includes(a, 5) ? 1 : 0, "Has 5")
+plot(array.sum(array.slice(a, 1, 4)), "Slice")
+array.fill(a, 0, 4)
+plot(array.sum(a), "Sum")
+array.clear(b)
+plot(array.size(a), "Size")

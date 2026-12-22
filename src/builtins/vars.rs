@@ -4,6 +4,7 @@ use std::cell::OnceCell;
 
 use barscope_core::{Bar, BarSeries, TimeFrame};
 
+use super::array::{ElemType, Heap};
 use super::{Action, Builtin, Kind, Param, Ret, ta, time};
 use crate::value::{Ty, Value};
 
@@ -12,6 +13,8 @@ pub(crate) struct Market<'a> {
     pub series: &'a BarSeries,
     pub tick_size: f64,
     pub version: u32,
+    /// The memory of the arrays.
+    pub heap: Heap,
     /// The columns of `ta.obv` and `ta.vwap`. The first use calculates them.
     obv: OnceCell<Vec<f64>>,
     vwap: OnceCell<Vec<f64>>,
@@ -23,6 +26,7 @@ impl<'a> Market<'a> {
             series,
             tick_size,
             version,
+            heap: Heap::default(),
             obv: OnceCell::new(),
             vwap: OnceCell::new(),
         }
@@ -218,6 +222,14 @@ pub fn find(name: &str) -> Option<&'static Var> {
 
 const ANY: &[Param] = &[Param::new("x", Kind::Any)];
 const NUM: &[Param] = &[Param::new("x", Kind::Num)];
+const LINE: &[Param] = &[Param::new("x", Kind::Elem(ElemType::Line))];
+const LABEL: &[Param] = &[Param::new("x", Kind::Elem(ElemType::Label))];
+const BOX: &[Param] = &[Param::new("x", Kind::Elem(ElemType::Box))];
+
+/// A function that gives a type to `na`.
+const fn cast(name: &'static str, params: &'static [Param], ret: Ret) -> Builtin {
+    Builtin::pure(name, params, ret, |_, args| Ok(args.value(0)))
+}
 
 pub static FUNCTIONS: &[Builtin] = &[
     Builtin::pure("na", ANY, Ret::Bool, |_, args| {
@@ -271,6 +283,9 @@ pub static FUNCTIONS: &[Builtin] = &[
         Ret::Color,
         |_, args| Ok(args.value(0)),
     ),
+    cast("line", LINE, Ret::Line),
+    cast("label", LABEL, Ret::Label),
+    cast("box", BOX, Ret::Box),
     // Barscope has no alerts for scripts.
     Builtin::new(
         "alert",

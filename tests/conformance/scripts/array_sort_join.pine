@@ -1,0 +1,12 @@
+// The items are 3, na, 1.5, and 2. The sum without the na is 6.5.
+// na is last in the ascending order and first in the descending order.
+//@version=5
+indicator("Array sort and join")
+a = array.from(3, na, 1.5, 2)
+plot(array.sum(a), "Sum")
+array.sort(a)
+plot(array.join(a, ",") == "1.5,2,3,NaN" ? 1 : 0, "Ascending")
+array.sort(a, order.descending)
+plot(array.join(a, ",") == "NaN,3,2,1.5" ? 1 : 0, "Descending")
+array.reverse(a)
+plot(array.join(a, " ") == "1.5 2 3 NaN" ? 1 : 0, "Reversed")

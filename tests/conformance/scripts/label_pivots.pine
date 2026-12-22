@@ -1,0 +1,11 @@
+// The highs have a peak at the bars 5, 15, 25, 35, 45, and 55. The close of the peak at bar
+// 10 k + 5 is 105 + k, and the high is 1 more. The array keeps the last 3 labels:
+// bar 35 with 109, bar 45 with 110, and bar 55 with 111.
+//@version=5
+indicator("Pivot labels", overlay = true)
+var label[] labels = array.new_label()
+pivot = ta.pivothigh(high, 2, 2)
+if not na(pivot)
+    array.push(labels, label.new(bar_index - 2, pivot, str.tostring(pivot), style = label.style_label_down))
+    if array.size(labels) > 3
+        label.delete(array.shift(labels))

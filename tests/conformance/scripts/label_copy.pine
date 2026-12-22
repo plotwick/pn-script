@@ -1,0 +1,11 @@
+// The copy has the text and the style of the first label. A later change is only for one of them.
+// The style `label.style_flag` is not in Barscope, so the label has its center at the point.
+//@version=6
+indicator("Label copy")
+if bar_index == 3
+    first = label.new(3, 13, "A", style = label.style_label_left)
+    second = first.copy()
+    first.set_text("B")
+    second.set_x(4)
+    third = second.copy()
+    third.set_style(label.style_flag)

@@ -4,7 +4,7 @@
 //! same block, and continues there.
 //!
 //! The parser also reads the syntax of features that Barscope cannot run, for example `type` and
-//! method calls. Such a script thus gives an `Unsupported` diagnostic and no syntax error.
+//! `import`. Such a script thus gives an `Unsupported` diagnostic and no syntax error.
 
 use barscope_core::{Diagnostic, DiagnosticCode, LineIndex, Span};
 
@@ -22,9 +22,7 @@ const MAX_OPERATORS: usize = 1_000;
 /// The versions of Pine Script that Barscope can run.
 const VERSIONS: std::ops::RangeInclusive<u32> = 5..=6;
 
-pub(crate) const METHOD_CALL: &str = "a method call";
 pub(crate) const OBJECT_FIELD: &str = "a field of an object";
-const FOR_IN: &str = "for ... in";
 
 /// Parses a script. The diagnostics include those of the lexer and are in source order.
 ///
@@ -583,11 +581,11 @@ impl Parser<'_> {
             pos += 2;
         }
         let mut is_collection = false;
+        let mut args = Vec::new();
         if *self.peek_at(pos) == TokenKind::Op(Op::Lt) {
-            pos = self.type_arguments(pos, depth)?;
+            (args, pos) = self.type_arguments(pos, depth)?;
             is_collection = true;
-        }
-        if *self.peek_at(pos) == TokenKind::LBracket
+        } else if *self.peek_at(pos) == TokenKind::LBracket
             && *self.peek_at(pos + 1) == TokenKind::RBracket
         {
             pos += 2;
@@ -596,24 +594,27 @@ impl Parser<'_> {
         let span = Span::new(path[0].span.start, self.tokens[pos - 1].span.end);
         let ty = TypeRef {
             path,
+            args,
             is_collection,
             span,
         };
         Some((ty, pos))
     }
 
-    /// Reads `<float>` or `<string, float>`. Gives the position after it.
-    fn type_arguments(&self, first: usize, depth: usize) -> Option<usize> {
+    /// Reads `<float>` or `<string, float>`. Gives the types and the position after them.
+    fn type_arguments(&self, first: usize, depth: usize) -> Option<(Vec<TypeRef>, usize)> {
         if depth == MAX_NESTING {
             return None;
         }
         let mut pos = first;
+        let mut types = Vec::new();
         loop {
-            let (_, after) = self.type_at(pos + 1, depth + 1)?;
+            let (ty, after) = self.type_at(pos + 1, depth + 1)?;
+            types.push(ty);
             pos = after;
             match self.peek_at(pos) {
                 TokenKind::Comma => {}
-                TokenKind::Op(Op::Gt) => return Some(pos + 1),
+                TokenKind::Op(Op::Gt) => return Some((types, pos + 1)),
                 _ => return None,
             }
         }
@@ -765,22 +766,26 @@ impl Parser<'_> {
         })
     }
 
-    /// Reads `for x in array`, which Barscope cannot run.
+    /// Reads the part of `for x in a` or of `for [i, x] in a` after the `for`.
     fn for_in(&mut self, start: u32) -> PResult<Expr> {
-        while !matches!(
-            self.peek(),
-            TokenKind::Keyword(Keyword::In) | TokenKind::Newline | TokenKind::Eof
-        ) {
-            self.bump();
-        }
+        let (index, item) = if self.eat(&TokenKind::LBracket) {
+            let index = self.name()?;
+            self.expect(&TokenKind::Comma, "','")?;
+            let item = self.name()?;
+            self.expect(&TokenKind::RBracket, "']'")?;
+            (Some(index), item)
+        } else {
+            (None, self.name()?)
+        };
         self.expect(&TokenKind::Keyword(Keyword::In), "'in'")?;
-        let base = self.expr()?;
-        let span = self.span_from(start);
-        self.block()?;
-        Ok(Expr::Unsupported {
-            feature: FOR_IN,
-            base: Box::new(base),
-            span,
+        let iter = Box::new(self.expr()?);
+        let body = self.block()?;
+        Ok(Expr::ForIn {
+            index,
+            item,
+            iter,
+            body,
+            span: self.span_from(start),
         })
     }
 
@@ -957,17 +962,23 @@ impl Parser<'_> {
                 TokenKind::Dot => {
                     self.count_operator()?;
                     self.bump();
-                    self.name()?;
-                    let feature = if *self.peek() == TokenKind::LParen {
-                        self.arguments()?;
-                        METHOD_CALL
+                    let name = self.name()?;
+                    let base = Box::new(expr);
+                    expr = if *self.peek() == TokenKind::LParen {
+                        let (site, args) = self.call_arguments()?;
+                        Expr::MethodCall {
+                            recv: base,
+                            name,
+                            args,
+                            site,
+                            span: self.span_from(start),
+                        }
                     } else {
-                        OBJECT_FIELD
-                    };
-                    expr = Expr::Unsupported {
-                        feature,
-                        base: Box::new(expr),
-                        span: self.span_from(start),
+                        Expr::Unsupported {
+                            feature: OBJECT_FIELD,
+                            base,
+                            span: self.span_from(start),
+                        }
                     };
                 }
                 _ => return Ok(expr),
@@ -993,7 +1004,7 @@ impl Parser<'_> {
             // `na` is a value and also a function.
             if literal == Lit::Na && *self.peek() == TokenKind::LParen {
                 let name = "na".to_string();
-                return self.call(vec![Ident { name, span }], start);
+                return self.call(vec![Ident { name, span }], Vec::new(), start);
             }
             return Ok(Expr::Literal(literal, span));
         }
@@ -1032,14 +1043,16 @@ impl Parser<'_> {
             path.push(self.name()?);
         }
         // `array.new<float>(0)`
+        let mut type_args = Vec::new();
         if *self.peek() == TokenKind::Op(Op::Lt)
-            && let Some(after) = self.type_arguments(self.pos, 0)
+            && let Some((types, after)) = self.type_arguments(self.pos, 0)
             && *self.peek_at(after) == TokenKind::LParen
         {
             self.pos = after;
+            type_args = types;
         }
         if *self.peek() == TokenKind::LParen {
-            return self.call(path, start);
+            return self.call(path, type_args, start);
         }
         if path.len() == 1 {
             return Ok(Expr::Name(path.remove(0)));
@@ -1047,16 +1060,22 @@ impl Parser<'_> {
         Ok(Expr::Path(path, self.span_from(start)))
     }
 
-    fn call(&mut self, callee: Vec<Ident>, start: u32) -> PResult<Expr> {
-        let site = self.sites;
-        self.sites += 1;
-        let args = self.arguments()?;
+    fn call(&mut self, callee: Vec<Ident>, type_args: Vec<TypeRef>, start: u32) -> PResult<Expr> {
+        let (site, args) = self.call_arguments()?;
         Ok(Expr::Call {
             callee,
+            type_args,
             args,
             site,
             span: self.span_from(start),
         })
+    }
+
+    /// Gives the call its number, and reads its arguments.
+    fn call_arguments(&mut self) -> PResult<(CallSiteId, Vec<Arg>)> {
+        let site = self.sites;
+        self.sites += 1;
+        Ok((site, self.arguments()?))
     }
 
     fn arguments(&mut self) -> PResult<Vec<Arg>> {

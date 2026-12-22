@@ -1,0 +1,6 @@
+// Each bar makes a line from the bar before it, and deletes the line of the bar before.
+// Only the line of bar 9 stays. It goes from bar 8 (close 18) to bar 9 (close 19).
+//@version=5
+indicator("One line")
+l = line.new(bar_index - 1, close[1], bar_index, close)
+line.delete(l[1])

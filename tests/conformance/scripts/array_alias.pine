@@ -1,0 +1,12 @@
+// `b` and `a` are the same array, and `c` is a copy from before the push.
+// a = 1, 2, 3 and c = 1, 2, so the sums are 6, 6, and 3.
+//@version=6
+indicator("Array alias")
+a = array.from(1, 2)
+b = a
+c = a.copy()
+b.push(3)
+plot(a.sum(), "First name")
+plot(b.sum(), "Second name")
+plot(c.sum(), "Copy")
+plot(a == b and a != c ? 1 : 0, "Same")

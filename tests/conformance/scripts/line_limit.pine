@@ -1,0 +1,6 @@
+// There are 60 bars, and each bar makes one line. The default limit is 50 lines.
+// The script thus loses the lines of the bars 0 to 9, and the first line is that of bar 10.
+// Each line goes from the low (close - 2) to the high (close + 1) of its bar.
+//@version=6
+indicator("Line limit")
+line.new(bar_index, low, bar_index, high)

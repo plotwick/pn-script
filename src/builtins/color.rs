@@ -36,7 +36,7 @@ pub const DEFAULT: Color = from_hex(0x2962FF);
 pub const DEFAULT_LEVEL: Color = from_hex(0x787B86);
 
 /// `na` as a color.
-const TRANSPARENT: Color = Color {
+pub const TRANSPARENT: Color = Color {
     r: 0,
     g: 0,
     b: 0,
