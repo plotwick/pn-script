@@ -1,0 +1,12 @@
+// The conditions are true on the hourly chart and false on the daily bars.
+// The request does not depend on them, so it has the daily closes 104 and 109 at hours 3 and 7.
+// The second value is the double: 208 and 218.
+//@version=5
+indicator("Condition")
+a = timeframe.isintraday ? request.security(syminfo.tickerid, "D", close) : close
+b = 0.0
+if timeframe.isintraday
+    twice = close * 2
+    b := request.security(syminfo.tickerid, "D", twice)
+plot(a, "A")
+plot(b, "B")

@@ -9,6 +9,7 @@ pub(crate) mod input;
 pub(crate) mod math;
 pub(crate) mod objects;
 pub(crate) mod plot;
+pub(crate) mod request;
 pub(crate) mod ta;
 pub(crate) mod text;
 pub(crate) mod time;
@@ -48,6 +49,8 @@ pub(crate) enum Kind {
     Item,
     /// A constant of the family `size`. Version 6 also accepts a number of points.
     Size,
+    /// The expression of `request.security`, which can also be a tuple.
+    Requested,
 }
 
 #[derive(Debug)]
@@ -104,6 +107,8 @@ pub(crate) enum Ret {
     First,
     /// The type of the second argument.
     Second,
+    /// The type of the third argument.
+    Third,
     /// The common type of the first two arguments.
     FirstTwo,
     Plot,
@@ -142,6 +147,7 @@ impl Ret {
             }
             Self::First => arg(0),
             Self::Second => arg(1),
+            Self::Third => arg(2),
             Self::FirstTwo => arg(0).join(arg(1)),
             Self::Floats(count) => Ty::Tuple(vec![Ty::Float; count]),
             Self::Array(elem) => Ty::Array(elem),
@@ -210,6 +216,8 @@ pub(crate) enum Action {
     Indicator,
     Input(input::InputFn),
     Output(plot::OutputFn),
+    /// `request.security`.
+    Request,
     /// A signature that Barscope cannot run. The text names the feature.
     Unsupported(&'static str),
 }
@@ -429,6 +437,7 @@ static FUNCTIONS: LazyLock<HashMap<&str, Vec<&Builtin>>> = LazyLock::new(|| {
         math::FUNCTIONS,
         objects::FUNCTIONS,
         plot::FUNCTIONS,
+        request::FUNCTIONS,
         ta::FUNCTIONS,
         text::FUNCTIONS,
         time::FUNCTIONS,
@@ -457,7 +466,7 @@ pub(crate) fn constant(name: &str, version: u32) -> Option<(Const, Ty)> {
 
 /// The namespaces that Barscope does not have at all.
 const NAMESPACES: &[&str] = &[
-    "library", "linefill", "log", "map", "matrix", "polyline", "strategy", "table", "ticker",
+    "library", "linefill", "log", "map", "matrix", "polyline", "strategy", "table",
 ];
 
 /// The namespaces that Barscope has only a part of, and single names.
@@ -469,6 +478,7 @@ const PARTS: &[&str] = &[
     "bid",
     "box",
     "chart",
+    "currency",
     "dividends",
     "earnings",
     "extend",
@@ -490,6 +500,7 @@ const PARTS: &[&str] = &[
     "syminfo",
     "ta",
     "text",
+    "ticker",
     "time_tradingday",
     "timeframe",
     "timenow",

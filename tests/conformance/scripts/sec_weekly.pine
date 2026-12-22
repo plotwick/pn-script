@@ -1,0 +1,7 @@
+// The bars are 10 days in 2 weeks. The weekly closes are 14 and 19.
+// The value of week 1 shows on its Friday, which is bar 4.
+// The weekly volume is 1500 and 4000. With lookahead_on, it shows on each day of the week.
+//@version=5
+indicator("Weekly")
+plot(request.security(syminfo.tickerid, "W", close), "W close")
+plot(request.security(syminfo.tickerid, "1W", volume, lookahead = barmerge.lookahead_on), "W volume")

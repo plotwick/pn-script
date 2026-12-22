@@ -1,0 +1,8 @@
+// Each call of the function has its own request. The argument comes from the daily bars too.
+// The daily closes are 104 and 109, and their change is 5. The daily opens are 100 and 105.
+// The sum of the two calls at hour 7 is 109 + 105 = 214, and before it 104 + 100 = 204.
+//@version=6
+indicator("Function")
+daily(src) => request.security(syminfo.tickerid, "D", src)
+plot(daily(close) + daily(open), "Sum")
+plot(daily(ta.change(close)), "Change")

@@ -9,6 +9,7 @@ use crate::check::check;
 use crate::eval::{EvalError, run};
 use crate::parser::parse;
 use crate::program::Program;
+use crate::security::resolve;
 
 /// The Pine Script language.
 #[derive(Debug, Clone, Copy, Default)]
@@ -51,8 +52,19 @@ impl CompiledScript for CompiledPine {
         &self.inputs
     }
 
-    fn data_requests(&self, _inputs: &InputValues) -> Vec<SeriesRequest> {
-        Vec::new()
+    /// A request with an error is not in the list, because `run` reports the error.
+    fn data_requests(&self, inputs: &InputValues) -> Vec<SeriesRequest> {
+        let mut requests = Vec::new();
+        for site in &self.program.requests {
+            let Ok(request) = resolve(site, &self.program, inputs) else {
+                continue;
+            };
+            let is_chart = request.symbol.is_none() && request.timeframe.is_none();
+            if !is_chart && !requests.contains(&request) {
+                requests.push(request);
+            }
+        }
+        requests
     }
 
     fn run(

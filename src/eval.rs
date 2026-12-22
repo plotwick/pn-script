@@ -1,12 +1,15 @@
 //! The evaluator: runs the full script one time for each bar, from the first bar to the last bar.
 //!
-//! An `Instance` has all data of one run, so more than one can exist at the same time.
+//! An `Instance` has all data of one run, so more than one can exist at the same time. A script with
+//! `request.security` runs one time on each series that it needs, and then on the chart.
+
+use std::collections::HashMap;
 
 use barscope_core::{DataContext, DiagnosticCode, InputValues, Span, StudyOutput};
 
 use crate::ast::{BinOp, UnOp};
 use crate::builtins::array::{Access, ArrayData};
-use crate::builtins::input::{Setting, resolve};
+use crate::builtins::input::{InputInfo, Setting, resolve};
 use crate::builtins::plot::OutputFn;
 use crate::builtins::vars::{Env, Market};
 use crate::builtins::{Action, Args, Builtin, Cx, Fault, State};
@@ -14,13 +17,14 @@ use crate::check::{MAX_STACK, stack_address};
 use crate::objects::ObjectStore;
 use crate::output::{self, Column};
 use crate::program::*;
+use crate::security::{Plan, Role};
 use crate::value::{Value, arithmetic, compare, text_limit};
 
 /// The limit for the loop iterations at one bar.
 const MAX_ITERATIONS: u32 = 1_000_000;
 
 /// The limit for the work of one run, in evaluated expressions. It stops a script with large loops
-/// on many bars.
+/// on many bars. The runs on the secondary series are a part of it.
 const MAX_STEPS: u64 = 500_000_000;
 
 /// The limit for the function calls that keep state. A function that calls another one two times
@@ -112,7 +116,26 @@ enum Flow {
     Continue,
 }
 
+/// The values of the requests: one for each bar of the secondary series. The key is the place of the
+/// call in the tree of the frames, because a function with a request can have more than one call.
+type Records = HashMap<Vec<u32>, Vec<Value>>;
+
+/// What a run does with a call of `request.security`.
+enum Mode<'a> {
+    /// The run on the chart reads the values.
+    Primary {
+        records: Records,
+        /// The secondary bar for each chart bar, for each call in `Program::requests`.
+        sources: Vec<Vec<Option<usize>>>,
+    },
+    /// A run on a secondary series records them.
+    Secondary { roles: &'a [Role], records: Records },
+}
+
 pub(crate) struct Instance<'a> {
+    mode: Mode<'a>,
+    /// The calls of user functions around the current expression.
+    path: Vec<u32>,
     program: &'a Program,
     market: &'a Market<'a>,
     bar: usize,
@@ -137,8 +160,21 @@ pub(crate) fn run(
     data: &dyn DataContext,
     inputs: &InputValues,
 ) -> Result<StudyOutput, EvalError> {
+    let Plan { groups, sources } = Plan::new(program, data, inputs)?;
+    let (mut records, mut steps) = (Records::new(), 0);
+    for group in &groups {
+        let market = Market::new(group.series, data.tick_size(), program.version);
+        let roles = &group.roles;
+        let mode = Mode::Secondary { roles, records };
+        let mut instance = Instance::new(program, &market, inputs, mode, steps)?;
+        instance.run_all()?;
+        // The plots and the objects of this run have no use.
+        steps = instance.steps;
+        records = instance.mode.into_records();
+    }
     let market = Market::new(data.primary(), data.tick_size(), program.version);
-    let mut instance = Instance::new(program, &market, inputs)?;
+    let mode = Mode::Primary { records, sources };
+    let mut instance = Instance::new(program, &market, inputs, mode, steps)?;
     instance.run_all()?;
     let Instance {
         columns, objects, ..
@@ -151,20 +187,39 @@ pub(crate) fn run(
     ))
 }
 
+/// Finds the value of an input for one run.
+pub(crate) fn setting(
+    info: &InputInfo,
+    inputs: &InputValues,
+    version: u32,
+) -> Result<Setting<Value>, EvalError> {
+    resolve(info, inputs, version).map_err(|message| EvalError {
+        code: DiagnosticCode::Runtime,
+        message: format!("{message} (bar 0)"),
+        span: info.span,
+    })
+}
+
+impl Mode<'_> {
+    fn into_records(self) -> Records {
+        match self {
+            Self::Primary { records, .. } | Self::Secondary { records, .. } => records,
+        }
+    }
+}
+
 impl<'a> Instance<'a> {
+    /// `steps` is the work of the runs before this one.
     fn new(
         program: &'a Program,
         market: &'a Market<'a>,
         inputs: &InputValues,
+        mode: Mode<'a>,
+        steps: u64,
     ) -> Result<Self, EvalError> {
         let mut settings = Vec::new();
         for info in &program.inputs {
-            let setting = resolve(info, inputs, program.version);
-            settings.push(setting.map_err(|message| EvalError {
-                code: DiagnosticCode::Runtime,
-                message: format!("{message} (bar 0)"),
-                span: info.span,
-            })?);
+            settings.push(setting(info, inputs, program.version)?);
         }
         let bars = market.series.bars.len();
         let columns = program.outputs.iter().map(|_| Column {
@@ -174,6 +229,8 @@ impl<'a> Instance<'a> {
         });
         let colors = program.outputs.iter().map(|info| info.param("color"));
         Ok(Self {
+            mode,
+            path: Vec::new(),
             program,
             market,
             bar: 0,
@@ -185,7 +242,7 @@ impl<'a> Instance<'a> {
             objects: ObjectStore::new(program.header.limits),
             colors: colors.collect(),
             iterations: 0,
-            steps: 0,
+            steps,
             frames: 0,
             stack_base: stack_address(),
         })
@@ -193,11 +250,18 @@ impl<'a> Instance<'a> {
 
     fn run_all(&mut self) -> Result<(), EvalError> {
         let mut root = std::mem::take(&mut self.root);
+        let mut body = &self.program.body[..];
+        if let Mode::Secondary { .. } = self.mode {
+            // A request does not see the code after its call (user manual, page "Other timeframes
+            // and data", section "Declared variables"). Only the last call has this rule in full.
+            let has_request = |stmt: &CStmt| stmt.value().is_some_and(|value| value.has_request);
+            let last = body.iter().rposition(has_request);
+            body = &body[..last.map_or(0, |last| last + 1)];
+        }
         for bar in 0..self.market.series.bars.len() {
             self.bar = bar;
             self.iterations = 0;
-            self.block(&mut root, &self.program.body)
-                .map_err(|error| *error)?;
+            self.block(&mut root, body).map_err(|error| *error)?;
         }
         Ok(())
     }
@@ -236,7 +300,7 @@ impl<'a> Instance<'a> {
 
 /// Statements.
 impl<'a> Instance<'a> {
-    fn block(&mut self, frame: &mut Frame, block: &'a CBlock) -> EvalResult<Flow> {
+    fn block(&mut self, frame: &mut Frame, block: &'a [CStmt]) -> EvalResult<Flow> {
         let mut last = Value::Na;
         for stmt in block {
             last = match stmt {
@@ -246,7 +310,9 @@ impl<'a> Instance<'a> {
                     flow => return Ok(flow),
                 },
                 CStmt::Expr(expr) => self.eval(frame, expr)?,
-                CStmt::Set { slot, value, once } => {
+                CStmt::Set {
+                    slot, value, once, ..
+                } => {
                     if *once && self.slot(frame, *slot).current.is_some() {
                         self.slot(frame, *slot).get()
                     } else {
@@ -257,15 +323,7 @@ impl<'a> Instance<'a> {
                 }
                 CStmt::SetTuple { slots, value } => {
                     let value = self.eval(frame, value)?;
-                    for (index, slot) in slots.iter().enumerate() {
-                        let item = match &value {
-                            Value::Tuple(items) => items.get(index).cloned(),
-                            _ => None,
-                        };
-                        if let Some(slot) = slot {
-                            self.set(frame, *slot, item.unwrap_or(Value::Na));
-                        }
-                    }
+                    self.set_tuple(frame, slots, &value);
                     value
                 }
                 CStmt::Break => return Ok(Flow::Break),
@@ -273,6 +331,18 @@ impl<'a> Instance<'a> {
             };
         }
         Ok(Flow::Next(last))
+    }
+
+    fn set_tuple(&mut self, frame: &mut Frame, slots: &[Option<SlotRef>], value: &Value) {
+        for (index, slot) in slots.iter().enumerate() {
+            let item = match value {
+                Value::Tuple(items) => items.get(index).cloned(),
+                _ => None,
+            };
+            if let Some(slot) = slot {
+                self.set(frame, *slot, item.unwrap_or(Value::Na));
+            }
+        }
     }
 
     /// Counts one iteration of a loop.
@@ -306,6 +376,156 @@ fn missing(is_bool: bool) -> Value {
     }
 }
 
+impl Missing {
+    fn value(&self) -> Value {
+        match self {
+            Self::One(is_bool) => missing(*is_bool),
+            Self::Tuple(items) => Value::Tuple(items.iter().map(|item| missing(*item)).collect()),
+        }
+    }
+}
+
+/// Requests.
+impl<'a> Instance<'a> {
+    #[inline(never)]
+    fn request(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Value> {
+        let CKind::Request {
+            index,
+            child,
+            value,
+            missing,
+        } = &expr.kind
+        else {
+            return Ok(Value::Na);
+        };
+        let index = *index as usize;
+        let role = match &self.mode {
+            Mode::Primary { records, sources } => {
+                self.path.push(*child);
+                let source = sources[index][self.bar];
+                let record = records.get(&self.path);
+                let value = source.and_then(|bar| record?.get(bar).cloned());
+                self.path.pop();
+                return Ok(value.unwrap_or_else(|| missing.value()));
+            }
+            Mode::Secondary { roles, .. } => roles[index],
+        };
+        if role == Role::Other {
+            return Ok(missing.value());
+        }
+        let result = self.eval(frame, value)?;
+        if role == Role::Record {
+            let items = match &result {
+                Value::Tuple(items) => &items[..],
+                other => std::slice::from_ref(other),
+            };
+            let is_reference = |item: &&Value| {
+                use Value::{Array, Box, Label, Line};
+                matches!(item, Array(_) | Line(_) | Label(_) | Box(_))
+            };
+            if let Some(item) = items.iter().find(is_reference) {
+                let feature = format!("{} in request.security", item.ty().with_article());
+                return self.error(Fault::unsupported(&feature), value.span);
+            }
+            self.record(*child, missing, &result);
+        }
+        Ok(result)
+    }
+
+    fn record(&mut self, child: u32, missing: &Missing, value: &Value) {
+        let (bar, bars) = (self.bar, self.market.series.bars.len());
+        let Mode::Secondary { records, .. } = &mut self.mode else {
+            return;
+        };
+        self.path.push(child);
+        match records.get_mut(&self.path) {
+            Some(values) => values[bar] = value.clone(),
+            None => {
+                let mut values = vec![missing.value(); bars];
+                values[bar] = value.clone();
+                records.insert(self.path.clone(), values);
+            }
+        }
+        self.path.pop();
+    }
+
+    /// Runs the requests in an expression that the script does not evaluate at this bar.
+    ///
+    /// A condition such as `timeframe.isintraday` can be true on the chart and false on the
+    /// secondary series. The value of a request does not depend on the conditions around it: the
+    /// request evaluates its expression on each bar of its series (user manual, page "Other
+    /// timeframes and data", section "Behavior").
+    fn skip(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<()> {
+        if !expr.has_request || matches!(self.mode, Mode::Primary { .. }) {
+            return Ok(());
+        }
+        let program = self.program;
+        let is_request = match &expr.kind {
+            CKind::Request { .. } => true,
+            CKind::User { function, .. } => program.functions[*function as usize].has_request,
+            _ => false,
+        };
+        if is_request {
+            return self.attempt(frame, expr).map(|_| ());
+        }
+        self.check_stack(expr.span)?;
+        let (exprs, blocks) = expr.parts();
+        for expr in exprs {
+            self.skip(frame, expr)?;
+        }
+        for block in blocks {
+            self.skip_block(frame, block)?;
+        }
+        Ok(())
+    }
+
+    /// The same for a block. A request can use the variables that the block declares before it.
+    fn skip_block(&mut self, frame: &mut Frame, block: &'a CBlock) -> EvalResult<()> {
+        if matches!(self.mode, Mode::Primary { .. }) {
+            return Ok(());
+        }
+        let has_request = |stmt: &CStmt| stmt.value().is_some_and(|value| value.has_request);
+        let Some(last) = block.iter().rposition(has_request) else {
+            return Ok(());
+        };
+        for stmt in &block[..=last] {
+            match stmt {
+                CStmt::Set {
+                    slot,
+                    value,
+                    once,
+                    is_declaration: true,
+                } => {
+                    if !*once || self.slot(frame, *slot).current.is_none() {
+                        let value = self.attempt(frame, value)?;
+                        self.set(frame, *slot, value);
+                    }
+                }
+                CStmt::SetTuple { slots, value } => {
+                    let value = self.attempt(frame, value)?;
+                    self.set_tuple(frame, slots, &value);
+                }
+                CStmt::Set { value, .. } | CStmt::Expr(value) => self.skip(frame, value)?,
+                CStmt::Break | CStmt::Continue => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Evaluates an expression that the script guards with a condition, for example with the size
+    /// of an array. An error gives `na`, because the condition is there to prevent it.
+    fn attempt(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Value> {
+        let depth = self.path.len();
+        match self.eval(frame, expr) {
+            Err(error) if error.code == DiagnosticCode::Runtime => {
+                self.path.truncate(depth);
+                Ok(Value::Na)
+            }
+            result => result,
+        }
+    }
+}
+
 /// Expressions.
 impl<'a> Instance<'a> {
     fn eval(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Value> {
@@ -313,10 +533,7 @@ impl<'a> Instance<'a> {
         if self.steps > MAX_STEPS {
             return self.error("the script needs too much time".to_string(), expr.span);
         }
-        if self.stack_base.abs_diff(stack_address()) > MAX_STACK {
-            let message = "the script has too many levels of nesting";
-            return self.error(message.to_string(), expr.span);
-        }
+        self.check_stack(expr.span)?;
         match &expr.kind {
             CKind::Const(index) => Ok(self.consts[*index as usize].clone()),
             CKind::Var(var) => Ok((var.read)(self.env())),
@@ -357,6 +574,7 @@ impl<'a> Instance<'a> {
                 let decides = *op == BinOp::Or;
                 let first = self.cond(frame, &operands[0])?;
                 if *is_lazy && first == decides {
+                    self.skip(frame, &operands[1])?;
                     return Ok(Value::Bool(decides));
                 }
                 let second = self.cond(frame, &operands[1])?;
@@ -368,6 +586,7 @@ impl<'a> Instance<'a> {
             // Only the selected value is calculated, so the state in the other one does not move.
             CKind::Ternary(parts) => {
                 let selected = if self.cond(frame, &parts[0])? { 1 } else { 2 };
+                self.skip(frame, &parts[3 - selected])?;
                 self.eval(frame, &parts[selected])
             }
             CKind::Tuple(items) => {
@@ -389,6 +608,7 @@ impl<'a> Instance<'a> {
                 let values = self.args(frame, args)?;
                 self.builtin_call(frame, builtin, *action, *child, &values, expr.span)
             }
+            CKind::Request { .. } => self.request(frame, expr),
             CKind::AllObjects(kind) => {
                 let items = self.objects.all(*kind);
                 self.steps += items.len() as u64;
@@ -409,6 +629,14 @@ impl<'a> Instance<'a> {
                 Flow::Break | Flow::Continue => Value::Na,
             }),
         }
+    }
+
+    fn check_stack(&self, span: Span) -> EvalResult<()> {
+        if self.stack_base.abs_diff(stack_address()) > MAX_STACK {
+            let message = "the script has too many levels of nesting";
+            return self.error(message.to_string(), span);
+        }
+        Ok(())
     }
 
     #[cold]
@@ -513,13 +741,20 @@ impl<'a> Instance<'a> {
                 Box::new(Frame::new(&function.slots, function.sites))
             }
         };
-        for (index, arg) in args.iter().enumerate() {
-            let value = self.eval(frame, arg)?;
-            callee.slots[index].set(self.bar, value);
-        }
-        let flow = self.block(&mut callee, &function.body)?;
+        let mut call = || {
+            for (index, arg) in args.iter().enumerate() {
+                let value = self.eval(frame, arg)?;
+                callee.slots[index].set(self.bar, value);
+            }
+            self.path.push(child);
+            let flow = self.block(&mut callee, &function.body)?;
+            self.path.pop();
+            Ok(flow)
+        };
+        let flow: EvalResult<Flow> = call();
+        // The run can continue after an error in a call (see `attempt`), so the frame must stay.
         frame.children[child as usize] = Child::User(callee);
-        Ok(match flow {
+        Ok(match flow? {
             Flow::Next(value) => value,
             Flow::Break | Flow::Continue => Value::Na,
         })
@@ -535,6 +770,7 @@ impl<'a> Instance<'a> {
         values: &[Option<Value>],
         span: Span,
     ) -> EvalResult<Value> {
+        let is_secondary = matches!(self.mode, Mode::Secondary { .. });
         let place = &mut frame.children[child as usize];
         if !matches!(place, Child::Builtin(_)) {
             *place = Child::Builtin(Box::default());
@@ -548,6 +784,8 @@ impl<'a> Instance<'a> {
             values,
         };
         let result = match action {
+            // The run on the chart evaluates the same condition for its own bars.
+            _ if builtin.name == "runtime.error" && is_secondary => Ok(Value::Na),
             Action::Pure(run) | Action::Series(run) => run(&mut cx, &args),
             Action::Object(run) => run(&mut self.objects, &mut cx, &args),
             Action::Average(run) => args
@@ -666,10 +904,18 @@ impl<'a> Instance<'a> {
                 other,
                 is_bool,
             } => {
-                for (cond, block) in branches {
+                for (index, (cond, block)) in branches.iter().enumerate() {
                     if self.cond(frame, cond)? {
+                        for (cond, block) in &branches[index + 1..] {
+                            self.skip(frame, cond)?;
+                            self.skip_block(frame, block)?;
+                        }
+                        if let Some(other) = other {
+                            self.skip_block(frame, other)?;
+                        }
                         return self.block(frame, block);
                     }
+                    self.skip_block(frame, block)?;
                 }
                 match other {
                     Some(block) => self.block(frame, block),
@@ -686,7 +932,7 @@ impl<'a> Instance<'a> {
                     None => None,
                 };
                 let mut default = None;
-                for (cond, block) in arms {
+                for (index, (cond, block)) in arms.iter().enumerate() {
                     let Some(cond) = cond else {
                         default = Some(block);
                         continue;
@@ -702,8 +948,18 @@ impl<'a> Instance<'a> {
                         }
                     };
                     if is_selected {
+                        for (cond, block) in &arms[index + 1..] {
+                            if let Some(cond) = cond {
+                                self.skip(frame, cond)?;
+                            }
+                            self.skip_block(frame, block)?;
+                        }
+                        if let Some(default) = default {
+                            self.skip_block(frame, default)?;
+                        }
                         return self.block(frame, block);
                     }
+                    self.skip_block(frame, block)?;
                 }
                 match default {
                     Some(block) => self.block(frame, block),

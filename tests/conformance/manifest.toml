@@ -6,6 +6,9 @@
 # `objects` has all lines, labels, and boxes of the output, in order. The suite compares only the
 # fields that an object states. An x value is a bar index, or a time if `x_is_time` is true. A name
 # such as `style = "LabelDown"` is the name of the value in `barscope-core`.
+#
+# `series` has the bars for `request.security`. An empty symbol is the symbol of the chart, and
+# `timeframe` has the form of `barscope-core`, for example "1d".
 
 [[script]]
 path = "scripts/ta_sma_basic.pine"
@@ -976,3 +979,187 @@ areas = ["v6", "line"]
 bars = "bars/ten.csv"
 [script.expect]
 diagnostic = { code = "Unsupported", line = 5, column = 59 }
+
+[[script]]
+path = "scripts/sec_daily_close.pine"
+areas = ["v5", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect.plots]
+"D close" = [nan, nan, nan, 104.0, 104.0, 104.0, 104.0, 109.0]
+
+[[script]]
+path = "scripts/sec_gaps_on.pine"
+areas = ["v6", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect.plots]
+"Off" = [nan, nan, nan, 104.0, nan, nan, nan, 109.0]
+"On" = [104.0, nan, nan, nan, 109.0, nan, nan, nan]
+
+[[script]]
+path = "scripts/sec_lookahead_offset.pine"
+areas = ["v6", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect.plots]
+"Now" = [104.0, 104.0, 104.0, 104.0, 109.0, 109.0, 109.0, 109.0]
+"Before" = [nan, nan, nan, nan, 104.0, 104.0, 104.0, 104.0]
+
+[[script]]
+path = "scripts/sec_daily_average.pine"
+areas = ["v5", "request.security", "ta"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect.plots]
+"Hours" = [nan, 101.5, 102.5, 103.5, 105.0, 106.5, 107.5, 108.5]
+"Days" = [nan, nan, nan, nan, nan, nan, nan, 106.5]
+"Average of result" = [nan, nan, nan, nan, 104.0, 104.0, 104.0, 106.5]
+
+[[script]]
+path = "scripts/sec_tuple.pine"
+areas = ["v6", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect.plots]
+"High" = [nan, nan, nan, 105.0, 105.0, 105.0, 105.0, 110.0]
+"Low" = [nan, nan, nan, 100.0, 100.0, 100.0, 100.0, 105.0]
+"Above" = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+[[script]]
+path = "scripts/sec_other_symbol.pine"
+areas = ["v6", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = "OTHER"
+timeframe = "1h"
+bars = "bars/other_symbol_hourly.csv"
+[script.expect.plots]
+"Other close" = [50.0, 51.0, 51.0, 53.0, 54.0, 55.0, 56.0, 57.0]
+"Other index" = [0.0, 1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+"Other gaps" = [50.0, 51.0, nan, 53.0, 54.0, 55.0, 56.0, 57.0]
+
+[[script]]
+path = "scripts/sec_weekly.pine"
+areas = ["v5", "request.security"]
+bars = "bars/ten.csv"
+[[script.series]]
+symbol = ""
+timeframe = "1w"
+bars = "bars/ten_weekly.csv"
+[script.expect.plots]
+"W close" = [nan, nan, nan, nan, 14.0, 14.0, 14.0, 14.0, 14.0, 19.0]
+"W volume" = [1500.0, 1500.0, 1500.0, 1500.0, 1500.0, 4000.0, 4000.0, 4000.0, 4000.0, 4000.0]
+
+[[script]]
+path = "scripts/sec_input_timeframe.pine"
+areas = ["v6", "request.security", "input"]
+bars = "bars/ten.csv"
+inputs = { "Time frame" = "W" }
+[[script.series]]
+symbol = ""
+timeframe = "1w"
+bars = "bars/ten_weekly.csv"
+[script.expect.plots]
+"Close" = [nan, nan, nan, nan, 14.0, 14.0, 14.0, 14.0, 14.0, 19.0]
+
+[[script]]
+path = "scripts/sec_function.pine"
+areas = ["v6", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect.plots]
+"Sum" = [nan, nan, nan, 204.0, 204.0, 204.0, 204.0, 214.0]
+"Change" = [nan, nan, nan, nan, nan, nan, nan, 5.0]
+
+[[script]]
+path = "scripts/sec_same_series.pine"
+areas = ["v6", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[script.expect.plots]
+"Close" = [101.0, 102.0, 103.0, 104.0, 106.0, 107.0, 108.0, 109.0]
+"Requested" = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"Counter" = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+
+[[script]]
+path = "scripts/sec_condition.pine"
+areas = ["v5", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect.plots]
+"A" = [nan, nan, nan, 104.0, 104.0, 104.0, 104.0, 109.0]
+"B" = [nan, nan, nan, 208.0, 208.0, 208.0, 208.0, 218.0]
+
+[[script]]
+path = "scripts/sec_nested.pine"
+areas = ["v6", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect.plots]
+"Own" = [101.0, 102.0, 103.0, 104.0, 106.0, 107.0, 108.0, 109.0]
+"Daily" = [nan, nan, nan, 104.0, 104.0, 104.0, 104.0, 109.0]
+
+[[script]]
+path = "scripts/sec_label.pine"
+areas = ["v6", "request.security", "label"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[[script.series]]
+symbol = ""
+timeframe = "1d"
+bars = "bars/two_days_daily.csv"
+[script.expect]
+objects = [
+    { kind = "label", x = 7, y = 109, text = "own" },
+    { kind = "label", x = 7, y = 109, text = "109" },
+]
+
+[[script]]
+path = "scripts/err_sec_symbol.pine"
+areas = ["v5", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[script.expect]
+diagnostic = { code = "Unsupported", line = 6, column = 23 }
+
+[[script]]
+path = "scripts/err_sec_lower.pine"
+areas = ["v6", "request.security"]
+bars = "bars/two_days_hourly.csv"
+timeframe = "1h"
+[script.expect]
+diagnostic = { code = "Unsupported", line = 5, column = 6 }

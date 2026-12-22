@@ -2,25 +2,31 @@
 //!
 //! `conformance/manifest.toml` has the list of the cases.
 
-mod common;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use barscope_core::{
-    BarSeries, Color, CompileOptions, Diagnostic, DrawObject, InputValue, InputValues, Pane,
-    ScriptEngine, StudyOutput, XCoord, read_bars_csv,
+    BarSeries, Color, CompileOptions, DataContext, Diagnostic, DrawObject, InputValue, InputValues,
+    Pane, ScriptEngine, SeriesRequest, StudyOutput, XCoord, read_bars_csv,
 };
 use barscope_pine::{PineEngine, version};
-use common::Data;
 use serde::Deserialize;
 
 /// Each of these areas must have `MIN_PER_AREA` scripts or more.
-const REQUIRED_AREAS: [&str; 9] = [
-    "v5", "v6", "input", "ta", "math", "array", "line", "label", "box",
+const REQUIRED_AREAS: [&str; 10] = [
+    "v5",
+    "v6",
+    "input",
+    "ta",
+    "math",
+    "array",
+    "line",
+    "label",
+    "box",
+    "request.security",
 ];
 const MIN_PER_AREA: usize = 4;
-const MIN_TOTAL: usize = 50;
+const MIN_TOTAL: usize = 60;
 
 /// The largest difference between a value and the expected value.
 const TOLERANCE: f64 = 1e-9;
@@ -43,7 +49,42 @@ struct Case {
     timeframe: String,
     #[serde(default)]
     inputs: BTreeMap<String, Field>,
+    /// The bars for `request.security`. The script gets no other series.
+    #[serde(default)]
+    series: Vec<Secondary>,
     expect: Expect,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Secondary {
+    /// An empty symbol is the symbol of the chart.
+    symbol: String,
+    timeframe: String,
+    bars: String,
+}
+
+/// The chart of a case and its secondary series.
+struct Data {
+    chart: BarSeries,
+    others: Vec<BarSeries>,
+}
+
+impl DataContext for Data {
+    fn primary(&self) -> &BarSeries {
+        &self.chart
+    }
+
+    fn series(&self, req: &SeriesRequest) -> Option<&BarSeries> {
+        let symbol = req.symbol.as_ref().unwrap_or(&self.chart.symbol);
+        let timeframe = req.timeframe.unwrap_or(self.chart.timeframe);
+        let mut others = self.others.iter();
+        others.find(|other| other.symbol == *symbol && other.timeframe == timeframe)
+    }
+
+    fn tick_size(&self) -> f64 {
+        0.01
+    }
 }
 
 fn default_symbol() -> String {
@@ -110,12 +151,26 @@ fn run(source: &str, data: &Data, inputs: &InputValues) -> Result<StudyOutput, V
 /// Runs one case. The error tells what is wrong.
 fn check(case: &Case) -> Result<(), String> {
     let source = source(case);
-    let bars = read_bars_csv(&folder().join(&case.bars))?.bars;
-    let data = Data(BarSeries {
-        symbol: case.symbol.clone(),
-        timeframe: case.timeframe.parse().map_err(|error| format!("{error}"))?,
-        bars,
+    let read = |symbol: &str, timeframe: &str, bars: &str| {
+        Ok::<_, String>(BarSeries {
+            symbol: symbol.to_string(),
+            timeframe: timeframe.parse().map_err(|error| format!("{error}"))?,
+            bars: read_bars_csv(&folder().join(bars))?.bars,
+        })
+    };
+    let others = case.series.iter().map(|other| {
+        let is_chart = other.symbol.is_empty();
+        let symbol = if is_chart {
+            &case.symbol
+        } else {
+            &other.symbol
+        };
+        read(symbol, &other.timeframe, &other.bars)
     });
+    let data = Data {
+        chart: read(&case.symbol, &case.timeframe, &case.bars)?,
+        others: others.collect::<Result<_, _>>()?,
+    };
     let inputs = case.inputs.iter().map(|(name, value)| {
         let value = match value {
             Field::Bool(value) => InputValue::Bool(*value),
@@ -371,7 +426,7 @@ fn a_suite_with_too_few_scripts_is_an_error() {
     areas.push(vec!["ta".to_string()]);
     assert_eq!(missing(&areas), ["area \"ta\" has 1 scripts, needs 4"]);
     areas.truncate(3);
-    assert!(missing(&areas).contains(&"the suite has 3 scripts, needs 50".to_string()));
+    assert!(missing(&areas).contains(&"the suite has 3 scripts, needs 60".to_string()));
 }
 
 #[test]

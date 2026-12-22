@@ -11,7 +11,8 @@ use crate::builtins::input::InputInfo;
 use crate::builtins::vars::Var;
 use crate::builtins::{Action, Builtin};
 use crate::output::{Header, OutputInfo};
-use crate::value::Const;
+use crate::security::RequestSite;
+use crate::value::{Const, Ty};
 
 #[derive(Debug)]
 pub(crate) struct Program {
@@ -26,6 +27,8 @@ pub(crate) struct Program {
     pub sites: u32,
     pub inputs: Vec<InputInfo>,
     pub outputs: Vec<OutputInfo>,
+    /// The calls of `request.security`.
+    pub requests: Vec<RequestSite>,
 }
 
 /// One variable.
@@ -43,6 +46,8 @@ pub(crate) struct CFunction {
     pub body: Vec<CStmt>,
     /// The count of calls in the body.
     pub sites: u32,
+    /// True if the body has a request, or a call of a function that has one.
+    pub has_request: bool,
 }
 
 /// The place of a variable.
@@ -60,6 +65,8 @@ pub(crate) enum CStmt {
         value: CExpr,
         /// True for `var`: the statement has an effect only the first time.
         once: bool,
+        /// False for `:=`.
+        is_declaration: bool,
     },
     /// `None` is the name `_`.
     SetTuple {
@@ -77,6 +84,8 @@ pub(crate) type CBlock = Vec<CStmt>;
 pub(crate) struct CExpr {
     pub kind: CKind,
     pub span: Span,
+    /// True if a part of the expression can run a request.
+    pub has_request: bool,
 }
 
 /// `is_bool` is true for a bool of version 6. Such a value is never `na`, so a missing value is
@@ -129,6 +138,15 @@ pub(crate) enum CKind {
         child: u32,
         args: Vec<Option<CExpr>>,
     },
+    /// A call of `request.security`.
+    Request {
+        /// An index in `Program::requests`.
+        index: u32,
+        child: u32,
+        /// The expression, which only a run on a secondary series evaluates.
+        value: Box<CExpr>,
+        missing: Missing,
+    },
     /// `line.all`, `label.all`, or `box.all`.
     AllObjects(ElemType),
     /// A method call on a value whose type is not known before the run.
@@ -174,6 +192,95 @@ pub(crate) enum CKind {
         arms: Vec<(Option<CExpr>, CBlock)>,
         is_bool: bool,
     },
+}
+
+/// The value of a request on a chart bar that has no secondary bar. Each item is true for a bool of
+/// version 6, which is never `na` (user manual, page "Type system", section "bool").
+#[derive(Debug)]
+pub(crate) enum Missing {
+    One(bool),
+    Tuple(Vec<bool>),
+}
+
+impl Missing {
+    pub fn new(ty: &Ty, version: u32) -> Self {
+        let is_bool = |ty: &Ty| version >= 6 && *ty == Ty::Bool;
+        match ty {
+            Ty::Tuple(items) => Self::Tuple(items.iter().map(is_bool).collect()),
+            ty => Self::One(is_bool(ty)),
+        }
+    }
+}
+
+impl CStmt {
+    pub fn value(&self) -> Option<&CExpr> {
+        match self {
+            Self::Set { value, .. } | Self::SetTuple { value, .. } | Self::Expr(value) => {
+                Some(value)
+            }
+            Self::Break | Self::Continue => None,
+        }
+    }
+}
+
+impl CExpr {
+    /// The expressions and the blocks directly below this expression.
+    pub fn parts(&self) -> (Vec<&CExpr>, Vec<&CBlock>) {
+        let mut exprs: Vec<&CExpr> = Vec::new();
+        let mut blocks = Vec::new();
+        match &self.kind {
+            CKind::Const(_)
+            | CKind::Var(_)
+            | CKind::Slot(_)
+            | CKind::Input(_)
+            | CKind::AllObjects(_) => {}
+            CKind::VarHistory { offset, .. } | CKind::SlotHistory { offset, .. } => {
+                exprs.push(offset);
+            }
+            CKind::ExprHistory { value, offset, .. } => exprs.extend([&**value, &**offset]),
+            CKind::Unary(_, value) | CKind::Request { value, .. } => exprs.push(value),
+            CKind::Arithmetic(_, a, b) | CKind::Compare(_, a, b) => exprs.extend([&**a, &**b]),
+            CKind::Logic { operands, .. } => exprs.extend(operands.iter()),
+            CKind::Ternary(parts) => exprs.extend(parts.iter()),
+            CKind::Tuple(items) => exprs.extend(items),
+            CKind::User { args, .. } | CKind::Method { args, .. } => exprs.extend(args),
+            CKind::Builtin { args, .. } | CKind::Output { args, .. } => {
+                exprs.extend(args.iter().flatten());
+            }
+            CKind::If {
+                branches, other, ..
+            } => {
+                for (cond, block) in branches {
+                    exprs.push(cond);
+                    blocks.push(block);
+                }
+                blocks.extend(other);
+            }
+            CKind::For {
+                from, to, by, body, ..
+            } => {
+                exprs.extend([&**from, &**to]);
+                exprs.extend(by.as_deref());
+                blocks.push(body);
+            }
+            CKind::ForIn { iter, body, .. } => {
+                exprs.push(iter);
+                blocks.push(body);
+            }
+            CKind::While { cond, body, .. } => {
+                exprs.push(cond);
+                blocks.push(body);
+            }
+            CKind::Switch { subject, arms, .. } => {
+                exprs.extend(subject.as_deref());
+                for (cond, block) in arms {
+                    exprs.extend(cond);
+                    blocks.push(block);
+                }
+            }
+        }
+        (exprs, blocks)
+    }
 }
 
 /// One function that a method call can select.

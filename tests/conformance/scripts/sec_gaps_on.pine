@@ -1,0 +1,8 @@
+// The daily closes are 104 and 109. With gaps_on, a value shows only on the bar where it is new.
+// With lookahead_off this is the last hour of a day, and with lookahead_on it is the first hour.
+//@version=6
+indicator("Gaps")
+off = request.security(syminfo.tickerid, "1D", close, barmerge.gaps_on)
+on = request.security(syminfo.tickerid, "1D", close, barmerge.gaps_on, barmerge.lookahead_on)
+plot(off, "Off")
+plot(on, "On")

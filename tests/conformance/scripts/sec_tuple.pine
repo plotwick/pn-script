@@ -1,0 +1,9 @@
+// Day 1 has the high 105 and the low 100. Day 2 has the high 110 and the low 105.
+// The third item is a bool, which is false and not na before the first value.
+// Both days close above 103, so the item is true from hour 3.
+//@version=6
+indicator("Tuple")
+[top, bottom, isAbove] = request.security(syminfo.tickerid, "D", [high, low, close > 103])
+plot(top, "High")
+plot(bottom, "Low")
+plot(isAbove ? 1 : 0, "Above")

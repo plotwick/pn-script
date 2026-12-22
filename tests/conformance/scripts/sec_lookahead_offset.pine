@@ -1,0 +1,8 @@
+// With lookahead_on, each hour has the value of its own day: 104 on day 1 and 109 on day 2.
+// close[1] is the close of the day before: na on day 1 and 104 on day 2.
+//@version=6
+indicator("Lookahead")
+now = request.security(syminfo.tickerid, "D", close, lookahead = barmerge.lookahead_on)
+before = request.security(syminfo.tickerid, "D", close[1], lookahead = barmerge.lookahead_on)
+plot(now, "Now")
+plot(before, "Before")

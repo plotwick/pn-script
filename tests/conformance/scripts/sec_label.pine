@@ -1,0 +1,9 @@
+// The run on the daily bars also makes a label on its last bar, but only the chart shows labels.
+// The last hour is bar 7, its close is 109, and the daily close is 109.
+//@version=6
+indicator("Label")
+if barstate.islast
+    label.new(bar_index, close, "own")
+daily = request.security(syminfo.tickerid, "D", close)
+if barstate.islast
+    label.new(bar_index, daily, str.tostring(daily))

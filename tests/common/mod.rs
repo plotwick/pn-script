@@ -51,7 +51,7 @@ pub fn daily(closes: &[f64]) -> Data {
 
 pub fn run_on(
     source: &str,
-    data: &Data,
+    data: &dyn DataContext,
     inputs: &[(&str, InputValue)],
 ) -> Result<StudyOutput, Vec<Diagnostic>> {
     let options = CompileOptions {

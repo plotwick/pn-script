@@ -16,6 +16,8 @@ mod objects;
 mod output;
 mod parser;
 mod program;
+#[doc(hidden)]
+pub mod security;
 pub mod token;
 mod value;
 

@@ -55,6 +55,8 @@ pub(crate) struct Header {
     pub name: String,
     pub overlay: bool,
     pub limits: Limits,
+    /// True if a request can run a different request.
+    pub has_dynamic_requests: bool,
 }
 
 /// One column together with its description.

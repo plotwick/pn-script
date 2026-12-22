@@ -1,0 +1,8 @@
+// The first request is for the chart. Inside the second request, the chart is the daily series.
+// The second request thus has the daily closes 104 and 109, and not the hourly closes.
+//@version=6
+indicator("Nested")
+own = request.security(syminfo.tickerid, timeframe.period, close)
+daily = request.security(syminfo.tickerid, "D", own)
+plot(own, "Own")
+plot(daily, "Daily")

@@ -1,0 +1,5 @@
+// A time frame of 15 minutes is lower than the time frame of the hourly chart.
+// The call is on line 5, and it starts at column 6.
+//@version=6
+indicator("Lower")
+plot(request.security(syminfo.tickerid, "15", close))

@@ -1,0 +1,8 @@
+// OTHER has the closes 50 to 57, but it has no bar at hour 2. The value 51 stays there.
+// The bar index of OTHER is 0, 1, 2, and so on, with no number for the missing bar.
+// With gaps_on, hour 2 has no value.
+//@version=6
+indicator("Other symbol")
+plot(request.security("NYSE:OTHER", timeframe.period, close), "Other close")
+plot(request.security("OTHER", "60", bar_index), "Other index")
+plot(request.security("OTHER", "", close, gaps = barmerge.gaps_on), "Other gaps")

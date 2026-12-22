@@ -277,6 +277,8 @@ const FAMILIES: &[(&str, &[&str])] = &[
             "text_outline",
         ],
     ),
+    ("barmerge.gaps", &["on", "off"]),
+    ("barmerge.lookahead", &["on", "off"]),
     ("alert.freq", &["all", "once_per_bar", "once_per_bar_close"]),
 ];
 

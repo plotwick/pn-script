@@ -1,0 +1,11 @@
+// A request for the chart has its own state. It does not see the code after the call.
+// The counter thus stays 0 in the request, and it is 1 to 8 on the chart.
+// The close of the request is the close of the chart: 101 to 104, and 106 to 109.
+//@version=6
+indicator("Same series")
+var counter = 0
+[c, requested] = request.security("", "60", [close, counter])
+counter += 1
+plot(c, "Close")
+plot(requested, "Requested")
+plot(counter, "Counter")

@@ -127,6 +127,18 @@ pub fn day_number(time: i64) -> f64 {
     local.map_or(f64::NAN, |local| f64::from(local.num_days_from_ce()))
 }
 
+/// The number of the calendar day, week, or month in New York that contains a time. A week starts
+/// on Monday. An impossible time gives 0.
+pub fn period_number(time: i64, timeframe: TimeFrame) -> i64 {
+    let local = Zone::Named(New_York).local(time);
+    local.map_or(0, |local| match timeframe {
+        TimeFrame::Month => i64::from(local.year()) * 12 + i64::from(local.month0()),
+        // Day 1 is a Monday.
+        TimeFrame::Week => i64::from((local.num_days_from_ce() - 1).div_euclid(7)),
+        _ => i64::from(local.num_days_from_ce()),
+    })
+}
+
 /// The name of a time frame: minutes as digits, or a letter for a longer one.
 ///
 /// The letter has a multiplier only in version 6 (migration guide to version 6, section "The

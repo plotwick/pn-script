@@ -19,6 +19,7 @@ use crate::objects::Limits;
 use crate::output::{Header, OutputInfo};
 use crate::parser::OBJECT_FIELD;
 use crate::program::*;
+use crate::security::{ContextArg, NOT_CONSTANT, RequestSite, parse_timeframe};
 use crate::value::{
     Const, MAX_TEXT, Ty, Value, arithmetic, compare, const_int_division, text_limit,
 };
@@ -62,6 +63,9 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
         inputs: Vec::new(),
         input_sites: HashMap::new(),
         input_name: None,
+        requests: Vec::new(),
+        request_sites: HashMap::new(),
+        request_calls: 0,
         outputs: Vec::new(),
         header: None,
         fallback_name: name,
@@ -69,7 +73,10 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
     };
     let mut ctx = Ctx::default();
     let (body, _) = checker.stmts(&mut ctx, &script.stmts);
+    // The run never comes to a function that no statement calls, so its requests need no bars.
+    let used = checker.requests.len();
     checker.unused_functions();
+    checker.requests.truncate(used);
     if checker.header.is_none() && checker.errors.is_empty() {
         checker.semantic("a script must have a call of indicator()", Span::new(0, 0));
     }
@@ -87,6 +94,7 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
         sites: script.sites,
         inputs: checker.inputs,
         outputs: checker.outputs,
+        requests: checker.requests,
     })
 }
 
@@ -134,14 +142,40 @@ struct Typed {
     ty: Ty,
     /// The value, if it is the same on each bar and does not depend on an input.
     constant: Option<Const>,
+    origin: Option<Origin>,
+}
+
+/// Where a value comes from that is the same on each bar, but is not known before the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// The symbol of the chart.
+    Symbol,
+    /// The time frame of the chart.
+    Timeframe,
+    /// An index in `Program::inputs`.
+    Input(u32),
 }
 
 impl Typed {
     fn new(kind: CKind, span: Span, ty: Ty) -> Self {
+        let origin = match &kind {
+            CKind::Input(index) => Some(Origin::Input(*index)),
+            CKind::Var(var) => match var.name {
+                "syminfo.ticker" | "syminfo.tickerid" => Some(Origin::Symbol),
+                "timeframe.period" => Some(Origin::Timeframe),
+                _ => None,
+            },
+            _ => None,
+        };
         Self {
-            expr: CExpr { kind, span },
+            expr: CExpr {
+                kind,
+                span,
+                has_request: false,
+            },
             ty,
             constant: None,
+            origin,
         }
     }
 }
@@ -152,6 +186,7 @@ enum Binding {
         slot: SlotRef,
         ty: Ty,
         constant: Option<Const>,
+        origin: Option<Origin>,
         is_param: bool,
     },
     /// The name belongs to a statement that Barscope cannot run.
@@ -186,6 +221,8 @@ struct Ctx {
     loops: usize,
     /// The count of `?:` branches around the expression.
     branches: usize,
+    /// True if the function has a request.
+    has_request: bool,
 }
 
 impl Ctx {
@@ -223,6 +260,11 @@ struct Checker<'a> {
     input_sites: HashMap<CallSiteId, u32>,
     /// The variable that gets the value of the next input call.
     input_name: Option<&'a str>,
+    requests: Vec<RequestSite>,
+    /// The request of each call site.
+    request_sites: HashMap<CallSiteId, u32>,
+    /// The count of the calls up to now that can run a request.
+    request_calls: usize,
     outputs: Vec<OutputInfo>,
     header: Option<Header>,
     fallback_name: &'a str,
@@ -256,12 +298,8 @@ impl<'a> Checker<'a> {
         self.consts.push(value.clone());
         let index = self.consts.len() as u32 - 1;
         Typed {
-            expr: CExpr {
-                kind: CKind::Const(index),
-                span,
-            },
-            ty,
             constant: Some(value),
+            ..Typed::new(CKind::Const(index), span, ty)
         }
     }
 
@@ -367,13 +405,15 @@ impl<'a> Checker<'a> {
         name: &'a Ident,
         ty: Ty,
         constant: Option<Const>,
+        origin: Option<Origin>,
     ) -> SlotRef {
         let slot = self.new_slot(ctx);
-        let constant = constant.filter(|_| !self.reassigned.contains(name.name.as_str()));
+        let is_fixed = !self.reassigned.contains(name.name.as_str());
         let binding = Binding::Var {
             slot,
             ty,
-            constant,
+            constant: constant.filter(|_| is_fixed),
+            origin: origin.filter(|_| is_fixed),
             is_param: false,
         };
         self.declare(ctx, name, binding);
@@ -571,14 +611,17 @@ impl<'a> Checker<'a> {
             value.ty = declared;
         }
         // Only a variable that starts again on each bar has the value of its declaration.
-        let constant = value.constant.filter(|_| mode == DeclMode::Plain);
-        let slot = self.new_var(ctx, name, value.ty.clone(), constant);
+        let is_plain = mode == DeclMode::Plain;
+        let constant = value.constant.filter(|_| is_plain);
+        let origin = value.origin.filter(|_| is_plain);
+        let slot = self.new_var(ctx, name, value.ty.clone(), constant, origin);
         // Barscope runs the full script again after each update, so `varip` is the same as `var`.
         let once = mode != DeclMode::Plain;
         let stmt = CStmt::Set {
             slot,
             value: value.expr,
             once,
+            is_declaration: true,
         };
         (stmt, value.ty)
     }
@@ -603,7 +646,7 @@ impl<'a> Checker<'a> {
         for (name, ty) in names.iter().zip(types) {
             // A script can use the name `_` more than one time for values that it does not need.
             let is_used = name.name != "_";
-            slots.push(is_used.then(|| self.new_var(ctx, name, ty, None)));
+            slots.push(is_used.then(|| self.new_var(ctx, name, ty, None, None)));
         }
         let stmt = CStmt::SetTuple {
             slots,
@@ -649,7 +692,9 @@ impl<'a> Checker<'a> {
         }
         if let Some(op) = op {
             let left = Typed::new(CKind::Slot(slot), name.span, ty.clone());
+            let has_request = value.expr.has_request;
             value = self.binary(op, left, value, span);
+            value.expr.has_request = has_request;
         }
         if value.ty == Ty::Void || !self.agrees(&ty, &value.ty) {
             let message = format!(
@@ -670,6 +715,7 @@ impl<'a> Checker<'a> {
             slot,
             value: value.expr,
             once: false,
+            is_declaration: false,
         };
         Some((stmt, value.ty))
     }
@@ -750,6 +796,7 @@ impl<'a> Checker<'a> {
                 slot,
                 ty: ty.clone(),
                 constant: None,
+                origin: None,
                 is_param: true,
             };
             self.declare(&mut ctx, &param.name, binding);
@@ -760,6 +807,7 @@ impl<'a> Checker<'a> {
             slots: ctx.slots,
             body,
             sites: sites.end - sites.start,
+            has_request: ctx.has_request,
         });
         let index = self.compiled.len() as u32 - 1;
         if let Some(function) = self.functions.get_mut(name) {
@@ -772,6 +820,13 @@ impl<'a> Checker<'a> {
 /// Expressions.
 impl<'a> Checker<'a> {
     fn expr(&mut self, ctx: &mut Ctx, expr: &'a Expr) -> Typed {
+        let before = self.request_calls;
+        let mut value = self.any_expr(ctx, expr);
+        value.expr.has_request = self.request_calls > before;
+        value
+    }
+
+    fn any_expr(&mut self, ctx: &mut Ctx, expr: &'a Expr) -> Typed {
         let span = expr.span();
         if self.is_too_deep() {
             self.semantic("the script has too many levels of nesting", span);
@@ -842,9 +897,10 @@ impl<'a> Checker<'a> {
                 ..
             } => self.for_in(ctx, index.as_ref(), item, iter, body, span),
             Expr::While { cond, body, .. } => {
+                // The condition is a part of the loop, because it runs again for each iteration.
+                ctx.loops += 1;
                 let cond = self.expr(ctx, cond);
                 let cond = Box::new(self.cond(cond));
-                ctx.loops += 1;
                 let (body, ty) = self.block(ctx, body);
                 ctx.loops -= 1;
                 let is_bool = self.is_strict_bool(&ty);
@@ -886,7 +942,12 @@ impl<'a> Checker<'a> {
                 ty,
                 ..
             }) => self.constant(value, ty, name.span),
-            Some(Binding::Var { slot, ty, .. }) => Typed::new(CKind::Slot(slot), name.span, ty),
+            Some(Binding::Var {
+                slot, ty, origin, ..
+            }) => Typed {
+                origin,
+                ..Typed::new(CKind::Slot(slot), name.span, ty)
+            },
             None => self.builtin_name(&name.name, name.span),
         }
     }
@@ -967,10 +1028,12 @@ impl<'a> Checker<'a> {
             rights.push((*op, rhs, *span));
             first = lhs;
         }
+        let before = self.request_calls;
         let mut left = self.expr(ctx, first);
         while let Some((op, right, span)) = rights.pop() {
             let right = self.expr(ctx, right);
             left = self.binary(op, left, right, span);
+            left.expr.has_request = self.request_calls > before;
         }
         left
     }
@@ -1167,10 +1230,9 @@ impl<'a> Checker<'a> {
             kind => {
                 let slot = self.new_slot(ctx);
                 self.keep_history(ctx, slot);
-                let span = base.expr.span;
                 CKind::ExprHistory {
                     slot,
-                    value: Box::new(CExpr { kind, span }),
+                    value: Box::new(CExpr { kind, ..base.expr }),
                     offset,
                     is_bool,
                 }
@@ -1236,7 +1298,7 @@ impl<'a> Checker<'a> {
         };
         ctx.scopes.push(HashMap::new());
         let ty = if is_int { Ty::Int } else { Ty::Float };
-        let slot = self.new_var(ctx, var, ty, None);
+        let slot = self.new_var(ctx, var, ty, None, None);
         ctx.loops += 1;
         let (body, ty) = self.block(ctx, body);
         ctx.loops -= 1;
@@ -1276,8 +1338,8 @@ impl<'a> Checker<'a> {
             }
         };
         ctx.scopes.push(HashMap::new());
-        let index = index.map(|index| self.new_var(ctx, index, Ty::Int, None));
-        let item = self.new_var(ctx, item, elem, None);
+        let index = index.map(|index| self.new_var(ctx, index, Ty::Int, None, None));
+        let item = self.new_var(ctx, item, elem, None, None);
         ctx.loops += 1;
         let (body, ty) = self.block(ctx, body);
         ctx.loops -= 1;
@@ -1591,6 +1653,10 @@ impl<'a> Checker<'a> {
             exprs.push(value.expr);
         }
         let (function, ty) = self.version_of(name, &types);
+        let compiled = self.compiled.get(function as usize);
+        if compiled.is_some_and(|function| function.has_request) {
+            self.request_call(ctx, span);
+        }
         // The declared types are correct only now, because `version_of` reports unknown types.
         for ((param, expr), ty) in params.iter().zip(&exprs).zip(&types) {
             let declared = param.ty.as_ref().and_then(simple_type);
@@ -1772,6 +1838,7 @@ impl<'a> Checker<'a> {
             Kind::Elem(elem) => elem.accepts(ty),
             // User manual, page "Text and shapes", section "Text formatting".
             Kind::Size => *ty == Ty::Member("size") || (*ty == Ty::Int && self.version >= 6),
+            Kind::Requested => !matches!(ty, Ty::Void | Ty::Plot | Ty::Hline),
         }
     }
 
@@ -1812,6 +1879,7 @@ impl<'a> Checker<'a> {
             }
             Action::Indicator => self.indicator(ctx, builtin, &args, span),
             Action::Input(kind) => self.input(builtin, kind, args, ty, site, span),
+            Action::Request => self.request(ctx, args, ty, site, span),
             Action::Output(kind) => self.output(ctx, builtin, kind, args, ty, span),
             Action::Pure(run) => {
                 if let Some(value) = self.fold(name, run, &args) {
@@ -1925,20 +1993,21 @@ impl<'a> Checker<'a> {
         // An empty text is the time frame of the chart.
         let has_timeframe = text("timeframe").is_some();
         let name = text("shorttitle").or_else(|| text("title"));
-        let overlay = values.get("overlay").map(Const::value);
-        let overlay = overlay.and_then(|value| value.as_condition());
+        let cond = |name: &str| values.get(name)?.value().as_condition();
         let count = |name: &str| {
             let value = values.get(name).map(Const::value);
             Limits::count(value.and_then(|value| value.as_int()))
         };
         self.header = Some(Header {
             name: name.unwrap_or_else(|| self.fallback_name.to_string()),
-            overlay: overlay.unwrap_or(false),
+            overlay: cond("overlay").unwrap_or(false),
             limits: Limits {
                 lines: count("max_lines_count"),
                 labels: count("max_labels_count"),
                 boxes: count("max_boxes_count"),
             },
+            // Migration guide to version 6, section "Dynamic requests".
+            has_dynamic_requests: cond("dynamic_requests").unwrap_or(self.version >= 6),
         });
         if has_timeframe {
             self.unsupported("indicator(timeframe = ...)", span);
@@ -2049,6 +2118,102 @@ impl<'a> Checker<'a> {
             values.push(self.consts[index as usize].clone());
         }
         Some(values)
+    }
+
+    /// Records a call that can run a request. Such a call cannot be in a loop, because a run on a
+    /// secondary series records one value for each bar.
+    fn request_call(&mut self, ctx: &mut Ctx, span: Span) {
+        ctx.has_request = true;
+        self.request_calls += 1;
+        if ctx.loops > 0 {
+            self.unsupported("request.security in a loop", span);
+        }
+    }
+
+    fn request(
+        &mut self,
+        ctx: &mut Ctx,
+        args: Vec<Option<Typed>>,
+        ty: Ty,
+        site: CallSiteId,
+        span: Span,
+    ) -> Typed {
+        self.request_call(ctx, span);
+        let mut args = args.into_iter();
+        let mut next = || args.next().flatten();
+        let (Some(symbol), Some(timeframe), Some(value)) = (next(), next(), next()) else {
+            return self.failed(span);
+        };
+        // A constant of a family has the name of the member as its value.
+        let is_on = |arg: Option<Typed>| match arg.map(|arg| (arg.constant, arg.expr.span)) {
+            None => Ok(false),
+            Some((Some(Const::Str(member)), _)) => Ok(member == "on"),
+            Some((_, span)) => Err(span),
+        };
+        let (gaps_on, lookahead_on) = match (is_on(next()), is_on(next())) {
+            (Ok(gaps_on), Ok(lookahead_on)) => (gaps_on, lookahead_on),
+            (Err(span), _) | (_, Err(span)) => {
+                self.unsupported("a barmerge argument that is not a constant", span);
+                return self.failed(span);
+            }
+        };
+        let types = match &ty {
+            Ty::Tuple(items) => items.as_slice(),
+            ty => std::slice::from_ref(ty),
+        };
+        let is_reference = |ty: &Ty| matches!(ty, Ty::Array(_) | Ty::Line | Ty::Label | Ty::Box);
+        if let Some(ty) = types.iter().find(|ty| is_reference(ty)) {
+            let feature = format!("{} in request.security", ty.with_article());
+            self.unsupported(&feature, value.expr.span);
+            return self.failed(span);
+        }
+        let index = match self.request_sites.get(&site) {
+            Some(index) => *index,
+            None => {
+                let context = self.context_arg(&symbol, Origin::Symbol);
+                let context = context.zip(self.context_arg(&timeframe, Origin::Timeframe));
+                let Some((symbol, timeframe_arg)) = context else {
+                    return self.failed(span);
+                };
+                self.requests.push(RequestSite {
+                    symbol,
+                    timeframe: timeframe_arg,
+                    gaps_on,
+                    lookahead_on,
+                    timeframe_span: timeframe.expr.span,
+                    span,
+                });
+                let index = self.requests.len() as u32 - 1;
+                self.request_sites.insert(site, index);
+                index
+            }
+        };
+        let kind = CKind::Request {
+            index,
+            child: site - ctx.first_site,
+            value: Box::new(value.expr),
+            missing: Missing::new(&ty, self.version),
+        };
+        Typed::new(kind, span, ty)
+    }
+
+    /// Finds where the symbol or the time frame of a request comes from. `chart` is the origin that
+    /// means the chart. `None` means that an error is in the list.
+    fn context_arg(&mut self, arg: &Typed, chart: Origin) -> Option<ContextArg> {
+        let error = match (&arg.constant, arg.origin) {
+            (Some(Const::Str(text)), _) => {
+                let is_timeframe = chart == Origin::Timeframe;
+                match parse_timeframe(text).err().filter(|_| is_timeframe) {
+                    None => return Some(ContextArg::Literal(text.clone())),
+                    Some(message) => message,
+                }
+            }
+            (_, Some(Origin::Input(index))) => return Some(ContextArg::Input(index)),
+            (_, Some(origin)) if origin == chart => return Some(ContextArg::Chart),
+            _ => NOT_CONSTANT.to_string(),
+        };
+        self.error(DiagnosticCode::Unsupported, error, arg.expr.span);
+        None
     }
 
     fn output(
@@ -2187,5 +2352,6 @@ fn kind_name(kind: Kind) -> String {
         Kind::Elem(elem) => elem.ty().with_article(),
         Kind::Item => "an item of the array".to_string(),
         Kind::Size => "a constant of size".to_string(),
+        Kind::Requested => "a value or a tuple".to_string(),
     }
 }

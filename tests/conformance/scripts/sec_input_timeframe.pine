@@ -1,0 +1,7 @@
+// The manifest changes the input from "D" to "W", so the values are the weekly closes 14 and 19.
+// The symbol input is empty, which is the symbol of the chart.
+//@version=6
+indicator("Input")
+frame = input.timeframe("D", "Time frame")
+symbol = input.symbol("", "Symbol")
+plot(request.security(symbol, frame, close), "Close")

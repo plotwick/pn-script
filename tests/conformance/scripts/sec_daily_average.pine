@@ -1,0 +1,11 @@
+// The average of 2 days is (104 + 109) / 2 = 106.5, and it shows at the last hour of day 2.
+// The average of the hours is separate: (101 + 102) / 2 = 101.5, then 102.5, and 103.5.
+// Between the days it is (104 + 106) / 2 = 105, and then 106.5, 107.5, and 108.5.
+// An average of the result uses hourly bars: (104 + 104) / 2 = 104, then (104 + 109) / 2 = 106.5.
+//@version=5
+indicator("Daily average")
+average = ta.sma(close, 2)
+daily = request.security(syminfo.tickerid, "D", average)
+plot(average, "Hours")
+plot(daily, "Days")
+plot(ta.sma(request.security(syminfo.tickerid, "D", close), 2), "Average of result")

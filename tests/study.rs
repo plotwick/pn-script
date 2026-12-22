@@ -2,9 +2,12 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use barscope_core::{
-    Color, CompileOptions, CurveStyle, DrawObject, FontSize, InputDecl, InputKind, InputValue,
-    Language, ScriptEngine,
+    BarSeries, Color, CompileOptions, CompiledScript, CurveStyle, DrawObject, FontSize, InputDecl,
+    InputKind, InputValue, InputValues, Language, LoadedData, ScriptEngine, SeriesRequest,
+    TimeFrame,
 };
 use barscope_pine::PineEngine;
 use common::{NAN, assert_plot, assert_values, daily, errors, run, run_on, script};
@@ -13,13 +16,17 @@ const CLOSES: [f64; 4] = [14.0, 15.0, 16.0, 17.0];
 
 const BLUE: Color = Color::rgb(0x29, 0x62, 0xFF);
 
-fn inputs(body: &str) -> Vec<InputDecl> {
+fn compile(source: &str) -> Box<dyn CompiledScript> {
     let options = CompileOptions {
         name: "Test",
         library: None,
     };
-    let script = PineEngine.compile(&script(6, body), &options);
-    script.unwrap_or_else(|e| panic!("{e:?}")).inputs().to_vec()
+    let script = PineEngine.compile(source, &options);
+    script.unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+fn inputs(body: &str) -> Vec<InputDecl> {
+    compile(&script(6, body)).inputs().to_vec()
 }
 
 #[test]
@@ -398,4 +405,146 @@ fn a_split_gives_the_parts_of_a_string() {
         count("str.length(str.split(\"a, bc\", \", \").get(1))"),
         2.0
     );
+}
+
+fn request(symbol: Option<&str>, timeframe: Option<TimeFrame>) -> SeriesRequest {
+    SeriesRequest {
+        symbol: symbol.map(str::to_string),
+        timeframe,
+    }
+}
+
+#[test]
+fn the_requests_of_a_script_depend_on_its_inputs() {
+    let body = "tf = input.timeframe(\"D\", \"TF\")\n\
+                f() => request.security(\"NYSE:A\", \"60\", close)\n\
+                unused() => request.security(\"B\", \"D\", close)\n\
+                plot(request.security(syminfo.tickerid, tf, close))\n\
+                plot(request.security(\"\", tf, open) + f() + f())\n\
+                plot(request.security(\"\", timeframe.period, close))";
+    let script = compile(&script(6, body));
+    let hour = request(Some("A"), Some(TimeFrame::Hour(1)));
+    let requests = |inputs: &[(&str, &str)]| {
+        let inputs = inputs.iter().map(|(name, value)| {
+            let value = InputValue::Text(value.to_string());
+            (name.to_string(), value)
+        });
+        script.data_requests(&inputs.collect::<InputValues>())
+    };
+    let day = request(None, Some(TimeFrame::Day));
+    assert_eq!(requests(&[]), [day, hour.clone()]);
+    let week = request(None, Some(TimeFrame::Week));
+    assert_eq!(requests(&[("tf", "W")]), [week, hour.clone()]);
+    // The run reports this error.
+    assert_eq!(requests(&[("TF", "2D")]), [hour]);
+}
+
+#[test]
+fn the_chart_answers_a_request_for_its_own_series() {
+    // The host does not load these series, because each one is equal to the daily chart `TEST`.
+    let body = "plot(request.security(\"test\", \"1D\", close[1]))\n\
+                plot(request.security(\"X:TEST\", \"1440\", ta.sma(close, 2)))";
+    let output = run(&script(6, body), &CLOSES);
+    assert_values(
+        &output.plots[0].values,
+        &[NAN, 14.0, 15.0, 16.0],
+        "close[1]",
+    );
+    assert_values(&output.plots[1].values, &[NAN, 14.5, 15.5, 16.5], "sma");
+}
+
+/// Runs a script on the daily chart `TEST` with a second symbol `B` that has the closes 1 to 4.
+fn with_other(source: &str) -> Vec<Vec<f64>> {
+    let other = BarSeries {
+        symbol: "B".to_string(),
+        ..daily(&[1.0, 2.0, 3.0, 4.0]).0
+    };
+    let others = vec![(request(Some("B"), None), other)];
+    let data = LoadedData::new(Arc::new(daily(&CLOSES).0), others);
+    let output = run_on(source, &data, &[]).unwrap_or_else(|errors| panic!("{errors:?}"));
+    output.plots.into_iter().map(|plot| plot.values).collect()
+}
+
+#[test]
+fn only_dynamic_requests_run_a_different_request() {
+    let body = "own = request.security(\"\", \"\", close)\n\
+                plot(request.security(\"B\", \"\", own))";
+    let closes = [1.0, 2.0, 3.0, 4.0];
+    assert_values(&with_other(&script(6, body))[0], &closes, "version 6");
+    assert_values(&with_other(&script(5, body))[0], &[NAN; 4], "version 5");
+    let source = script(6, body).replace("(\"T\")", "(\"T\", dynamic_requests = false)");
+    assert_values(&with_other(&source)[0], &[NAN; 4], "not dynamic");
+}
+
+#[test]
+fn a_request_does_not_depend_on_the_conditions_around_it() {
+    // Each condition is true for `TEST` and false for `B`, or the other way.
+    let body = "isChart = syminfo.ticker == \"TEST\"\n\
+                get(x) => request.security(\"B\", \"\", x)\n\
+                a = 0.0\n\
+                if not isChart\n    a := -1\n\
+                else if close > 0\n    [x, y] = [close, 10]\n    a := get(x * y)\n\
+                b = switch\n    isChart => request.security(\"B\", \"\", close)\n    => -1\n\
+                c = isChart and request.security(\"B\", \"\", close > 2)\n\
+                plot(a)\nplot(b)\nplot(c ? 1 : 0)";
+    let plots = with_other(&script(6, body));
+    assert_values(&plots[0], &[10.0, 20.0, 30.0, 40.0], "if");
+    assert_values(&plots[1], &[1.0, 2.0, 3.0, 4.0], "switch");
+    assert_values(&plots[2], &[0.0, 0.0, 1.0, 1.0], "and");
+}
+
+#[test]
+fn a_compound_assignment_can_have_the_only_request() {
+    let closes = [1.0, 2.0, 3.0, 4.0];
+    let body = "x = 0.0\nx += request.security(\"B\", \"\", close)\nplot(x)";
+    // The condition is false for `B`.
+    let guarded = "x = 0.0\nif syminfo.ticker == \"TEST\"\n    twice = close * 2\n    \
+                   x += request.security(\"B\", \"\", twice) / 2\nplot(x)";
+    for version in [5, 6] {
+        assert_values(&with_other(&script(version, body))[0], &closes, "global");
+        assert_values(&with_other(&script(version, guarded))[0], &closes, "if");
+    }
+}
+
+#[test]
+fn an_error_that_a_condition_prevents_is_not_an_error_of_the_request() {
+    let body = "a = array.new<float>()\n\
+                if syminfo.ticker == \"TEST\"\n    a.push(1)\n\
+                else\n    runtime.error(\"wrong symbol\")\n\
+                x = a.size() > 0 ? request.security(\"B\", \"\", a.get(0)) : 5\n\
+                plot(nz(x, 7))";
+    assert_values(&with_other(&script(6, body))[0], &[7.0; 4], "guard");
+}
+
+#[test]
+fn a_result_of_a_request_has_a_history() {
+    let body = "plot(request.security(\"B\", \"\", close)[1])\n\
+                x = request.security(\"B\", \"\", 1)\nplot(x[1])";
+    let plots = with_other(&script(6, body));
+    assert_values(&plots[0], &[NAN, 1.0, 2.0, 3.0], "history");
+    // The result is not a constant, although the expression is one.
+    assert_values(&plots[1], &[NAN, 1.0, 1.0, 1.0], "constant");
+}
+
+#[test]
+fn a_call_that_fails_on_many_bars_keeps_its_frame() {
+    // The condition is false for `B`, so each of its bars has an error in the call. A new frame for
+    // each of them would be more than the limit of 10,000, and the late call of `g` would fail.
+    let body = "a = array.new<float>()\n\
+                if syminfo.ticker == \"TEST\"\n    a.push(1)\n\
+                f(x) => request.security(\"B\", \"\", close + nz(x))\n\
+                x = a.size() > 0 ? f(a.get(0)) : 5\n\
+                g(x) => x[1]\n\
+                late = bar_index > 10100 ? g(close) : 0\n\
+                plot(request.security(\"B\", \"\", late))";
+    let chart = daily(&[1.0; 10_200]).0;
+    let other = BarSeries {
+        symbol: "B".to_string(),
+        ..chart.clone()
+    };
+    let others = vec![(request(Some("B"), None), other)];
+    let data = LoadedData::new(Arc::new(chart), others);
+    let source = script(6, body);
+    let output = run_on(&source, &data, &[]).unwrap_or_else(|errors| panic!("{errors:?}"));
+    assert_eq!(output.plots[0].values[10_150], 1.0);
 }

@@ -319,10 +319,12 @@ fn the_message_names_the_feature() {
     );
     unsupported("x = array.from(1), y = x.range()", 26, "array.range");
     unsupported(
-        "x = request.security(\"A\", \"D\", close)",
+        "x = request.security_lower_tf(\"A\", \"1\", close)",
         5,
-        "request.security",
+        "request.security_lower_tf",
     );
+    unsupported("x = request.dividends(\"A\")", 5, "request.dividends");
+    unsupported("x = ticker.new(\"A\", \"B\")", 5, "ticker.new");
     unsupported("x = ta.alma(close, 9, 0.85, 6)", 5, "ta.alma");
     unsupported("x = math.random()", 5, "math.random");
     unsupported("x = str.match(\"a\", \"b\")", 5, "str.match");
@@ -334,6 +336,117 @@ fn the_message_names_the_feature() {
     let source = script(6, "f(x) => x\nf(x, y) => x");
     let message = "function overloading is not supported";
     one_error(&source, Unsupported, 4, 1, message);
+}
+
+#[test]
+fn a_request_needs_a_constant_symbol_and_time_frame() {
+    let message = "request.security needs a constant symbol and time frame";
+    let error = |body: &str, line, column| {
+        one_error(&script(6, body), Unsupported, line, column, message);
+    };
+    let symbol = "s = close > open ? \"A\" : \"B\"\nplot(request.security(s, \"D\", close))";
+    error(symbol, 4, 23);
+    error(
+        "plot(request.security(\"A\", str.tostring(close), close))",
+        3,
+        28,
+    );
+    // The symbol of the chart is not a time frame.
+    error(
+        "plot(request.security(\"A\", syminfo.ticker, close))",
+        3,
+        28,
+    );
+    let changed =
+        "tf = \"D\"\nif close > 1\n    tf := \"W\"\nplot(request.security(\"A\", tf, close))";
+    error(changed, 6, 28);
+    let parameter = "f(s) => request.security(s, \"D\", close)\nplot(f(\"A\"))";
+    error(parameter, 3, 26);
+}
+
+#[test]
+fn a_request_reports_a_part_that_barscope_does_not_have() {
+    let call = |rest: &str| format!("x = request.security(\"A\", \"D\", {rest})");
+    unsupported(
+        "x = request.security(\"A\", \"2D\", close)",
+        27,
+        "the time frame '2D'",
+    );
+    unsupported(&call("close, currency = \"USD\""), 50, "currency");
+    unsupported(&call("close, calc_bars_count = 9"), 57, "calc_bars_count");
+    unsupported(
+        &call("close, ignore_invalid_symbol = true"),
+        63,
+        "ignore_invalid_symbol",
+    );
+    let feature = "an array<float> in request.security";
+    unsupported(&call("array.new<float>()"), 32, feature);
+    unsupported(&call("[close, array.new<float>()]"), 32, feature);
+    let gaps = "x = request.security(\"A\", \"D\", close, close > 1 ? barmerge.gaps_on : barmerge.gaps_off)";
+    unsupported(gaps, 39, "a barmerge argument that is not a constant");
+    let message = "the argument 'gaps' of 'request.security' must be a constant of barmerge.gaps, \
+                   but it is a constant";
+    semantic(6, &call("close, barmerge.lookahead_on"), 39, message);
+    let message = "the argument 'expression' of 'request.security' must be a value or a tuple, \
+                   but it is a plot";
+    semantic(6, &call("plot(close)"), 32, message);
+}
+
+#[test]
+fn a_request_cannot_be_in_a_loop() {
+    let feature = "request.security in a loop is not supported";
+    let source = script(
+        6,
+        "for i = 0 to 2\n    x = request.security(\"A\", \"D\", close)",
+    );
+    one_error(&source, Unsupported, 4, 9, feature);
+    let source = script(
+        6,
+        "f() => request.security(\"A\", \"D\", close)\ng() => f()\nwhile g() > 1\n    x = 1",
+    );
+    one_error(&source, Unsupported, 5, 7, feature);
+}
+
+#[test]
+fn a_request_with_no_bars_names_the_series() {
+    let body = "plot(request.security(\"NYSE:A\", \"W\", close))";
+    runtime(body, 6, "data for A 1w is not loaded");
+    let body = "plot(request.security(syminfo.tickerid, \"M\", close))";
+    runtime(body, 6, "data for TEST 1mo is not loaded");
+}
+
+#[test]
+fn a_time_frame_from_an_input_reports_its_error_at_the_request() {
+    let source = script(
+        6,
+        "tf = input.timeframe(\"D\", \"TF\")\nplot(request.security(\"\", tf, close))",
+    );
+    let error = |text: &str| {
+        let inputs = [("TF", InputValue::Text(text.to_string()))];
+        let errors = run_on(&source, &daily(&[1.0]), &inputs).unwrap_err();
+        let error = &errors[0];
+        (error.code, error.line, error.column, error.message.clone())
+    };
+    let message = "the time frame '30S' is not supported".to_string();
+    assert_eq!(error("30S"), (Unsupported, 4, 27, message));
+    let message = "request.security needs a time frame equal to or higher than the chart";
+    assert_eq!(error("60"), (Unsupported, 4, 6, message.to_string()));
+}
+
+#[test]
+fn an_error_in_the_run_of_a_request_keeps_its_position() {
+    // The array has one item, so the index 1 is an error. The chart does not evaluate it.
+    let body = "a = array.from(close)\nplot(request.security(\"\", \"\", array.get(a, 1)))";
+    let errors = errors(&script(6, body));
+    assert_eq!(
+        (errors[0].code, errors[0].line, errors[0].column),
+        (Runtime, 4, 31)
+    );
+    // The type of the value is known only during the run.
+    let body = "f(x) => x\nvar a = na\nif bar_index >= 0\n    a := array.from(1)\n\
+                plot(request.security(\"\", \"\", f(a)))";
+    let result = run_on(&script(6, body), &daily(&[1.0]), &[]);
+    assert_eq!(result.unwrap_err()[0].code, Unsupported);
 }
 
 #[test]
