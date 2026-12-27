@@ -1,6 +1,6 @@
 // The closes are 10 to 19.
-// alpha = 2 / (3 + 1) = 0.5. The distance from the close is 0 on the first bar. On each later bar,
-// it is (the distance before + 1) / 2: 0, 0.5, 0.75, 0.875, 0.9375, ... = 1 - 0.5 ^ bar.
+// The first value is the simple average, (10 + 11 + 12) / 3 = 11. alpha = 2 / (3 + 1) = 0.5. The
+// distance from the close is 1 at the start, and then (1 + 1) / 2 = 1 on each bar.
 //@version=6
 indicator("EMA")
 plot(ta.ema(close, 3), "EMA")

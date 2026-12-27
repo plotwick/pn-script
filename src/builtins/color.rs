@@ -124,7 +124,8 @@ pub static FUNCTIONS: &[Builtin] = &[
             let (from, to) = (color(3), color(4));
             let mix = |from: u8, to: u8| {
                 let (from, to) = (f64::from(from), f64::from(to));
-                (from + (to - from) * part).round() as u8
+                // TradingView removes the fraction.
+                (from + (to - from) * part) as u8
             };
             Ok(Value::Color(Color {
                 r: mix(from.r, to.r),

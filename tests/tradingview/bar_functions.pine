@@ -1,0 +1,80 @@
+// The functions that read the bars of the chart, and the same calculation in Pine Script. Each `r` is
+// the count of the bars with a difference. On TradingView, all are 0 for 5,280 bars of QQQ
+// (2026-12-26). `ta.obv` has 1, because the first change of the calculation has a value.
+//@version=6
+indicator("IDENT")
+rmaOf(float x, int n) =>
+    var float s = na
+    var int c = 0
+    var float t = 0.0
+    if not na(x)
+        c += 1
+        t += x
+        if c == n
+            s := t / n
+        else if c > n
+            s := x / n + s * (1 - 1.0 / n)
+    s
+keep(float x) =>
+    var float last = na
+    if not na(x)
+        last := x
+    last
+diff(float x, float y) =>
+    var int c = 0
+    if na(x) != na(y) or math.abs(nz(x) - nz(y)) > 0.0000001 * math.max(1, math.abs(nz(x)))
+        c += 1
+    c
+pc = close[1]
+tr1 = na(pc) ? high - low : math.max(high - low, math.max(math.abs(high - pc), math.abs(low - pc)))
+tr0 = na(pc) ? na : tr1
+atr = rmaOf(tr1, 14)
+rise = high - high[1]
+fall = low[1] - low
+up = na(pc) ? na : rise > fall and rise > 0 ? rise : 0.0
+dn = na(pc) ? na : fall > rise and fall > 0 ? fall : 0.0
+atr0 = rmaOf(tr0, 14)
+plus = keep(100 * rmaOf(up, 14) / atr0)
+minus = keep(100 * rmaOf(dn, 14) / atr0)
+tot = plus + minus
+adx = 100 * rmaOf(math.abs(plus - minus) / (tot == 0 ? 1 : tot), 10)
+[d1, d2, d3] = ta.dmi(14, 10)
+atr10 = rmaOf(tr1, 10)
+float lower = na
+float upper = na
+float trend = na
+int dirn = na
+hl = (high + low) / 2
+prevLower = nz(lower[1])
+prevUpper = nz(upper[1])
+lower := hl - 3 * atr10
+upper := hl + 3 * atr10
+lower := lower > prevLower or pc < prevLower ? lower : prevLower
+upper := upper < prevUpper or pc > prevUpper ? upper : prevUpper
+prevTrend = trend[1]
+dirn := na(atr10[1]) ? 1 : prevTrend == prevUpper ? (close > upper ? -1 : 1) : (close < lower ? 1 : -1)
+trend := dirn == -1 ? lower : upper
+[st, sd] = ta.supertrend(3, 10)
+var float pv = 0.0
+var float vv = 0.0
+newDay = na(pc) or dayofmonth != dayofmonth[1]
+pv := newDay ? hlc3 * volume : pv + hlc3 * volume
+vv := newDay ? volume : vv + volume
+ch = close - pc
+mu = math.sum(volume * (ch <= 0 ? 0.0 : close), 14)
+md = math.sum(volume * (ch >= 0 ? 0.0 : close), 14)
+r0 = diff(ta.tr, tr0)
+r1 = diff(ta.tr(true), tr1)
+r2 = diff(ta.atr(14), atr)
+r3 = diff(d1, plus)
+r4 = diff(d2, minus)
+r5 = diff(d3, adx)
+r6 = diff(st, trend)
+r7 = diff(sd, dirn)
+r8 = diff(ta.vwap(hlc3), pv / vv)
+r9 = diff(ta.mfi(close, 14), 100 - 100 / (1 + mu / md))
+r10 = diff(ta.vwma(close, 14), ta.sma(close * volume, 14) / ta.sma(volume, 14))
+r11 = diff(ta.change(ta.obv), na(pc[1]) ? na : ch == 0 ? 0 : ch > 0 ? volume : ch < 0 ? -volume : na)
+r12 = diff(ta.highest(9), ta.highest(high, 9))
+r13 = diff(ta.pivotlow(3, 2), ta.pivotlow(low, 3, 2))
+plot(r0 + r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8 + r9 + r10 + r11 + r12 + r13, "Differences")

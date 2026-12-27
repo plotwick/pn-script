@@ -144,8 +144,9 @@ pub static FUNCTIONS: &[Builtin] = &[
     ),
 ];
 
-/// The default format of a number.
-const DEFAULT_PATTERN: &str = "#.########";
+/// The default format of a number. The user manual, page "Strings", shows 8 decimals, but TradingView
+/// gives 10 (2026-12-26).
+const DEFAULT_PATTERN: &str = "#.##########";
 
 /// The formats are strings, so that a script can use them and patterns in the same way.
 pub fn constant(name: &str) -> Option<(Const, Ty)> {
@@ -167,10 +168,10 @@ fn to_string(cx: &mut Cx, args: &Args) -> Result {
     let value = args.value(0);
     let format = args.text(1);
     let number = match &value {
+        value if value.is_na() => return Ok(Value::str(NA)),
         Value::Int(_) | Value::Float(_) => value.as_f64(),
         Value::Str(_) => return Ok(value),
         Value::Bool(value) => return Ok(Value::str(if *value { "true" } else { "false" })),
-        Value::Na => return Ok(Value::str(NA)),
         Value::Array(_) => return Err(Fault::unsupported("str.tostring with an array")),
         _ => {
             return Err("str.tostring accepts a number, a bool, or a string"
@@ -205,7 +206,7 @@ pub(super) fn join(items: &[Value], separator: &str) -> Result {
         }
         match item {
             Value::Str(text) => result.push_str(text),
-            Value::Na => result.push_str(NA),
+            item if item.is_na() => result.push_str(NA),
             number => result.push_str(&pattern(number.as_f64(), DEFAULT_PATTERN)),
         }
         // Without this check, a large array could use all memory.
@@ -225,9 +226,35 @@ fn tick_decimals(tick: f64) -> usize {
     (0..10).find(is_whole).unwrap_or(10)
 }
 
+/// The number with `decimals` decimals. A tie goes up, and the tie is in the shortest decimal form of
+/// the number: 100.95 becomes 101.0, although its binary value is a little less.
+fn rounded(value: f64, decimals: usize) -> String {
+    let text = value.to_string();
+    let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
+    if fraction.len() <= decimals {
+        return format!("{value:.decimals$}");
+    }
+    let mut digits: Vec<u8> = [whole, &fraction[..decimals]].concat().into_bytes();
+    if fraction.as_bytes()[decimals] >= b'5' {
+        // Add 1 to the last digit, with a carry.
+        let nines = digits.iter().rev().take_while(|digit| **digit == b'9');
+        let start = digits.len() - nines.count();
+        digits[start..].fill(b'0');
+        match start.checked_sub(1) {
+            Some(index) => digits[index] += 1,
+            None => digits.insert(0, b'1'),
+        }
+    }
+    let mut text: String = digits.into_iter().map(char::from).collect();
+    if decimals > 0 {
+        text.insert(text.len() - decimals, '.');
+    }
+    text
+}
+
 /// Formats a number with `min` to `max` decimals and with `integers` or more digits before them.
 fn decimal(value: f64, min: usize, max: usize, integers: usize, group: bool) -> String {
-    let text = format!("{:.*}", max, value.abs());
+    let text = rounded(value.abs(), max);
     let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
     let mut fraction = fraction;
     while fraction.len() > min && fraction.ends_with('0') {
@@ -333,10 +360,10 @@ fn placeholder_text(placeholder: &str, args: &Args) -> std::result::Result<Strin
         return Err(Fault::unsupported(&format!("str.format with a {kind}")));
     }
     let number = match value {
+        value if value.is_na() => return Ok(NA.to_string()),
         Value::Int(_) | Value::Float(_) => value.as_f64(),
         Value::Str(text) => return Ok(text.to_string()),
         Value::Bool(value) => return Ok(value.to_string()),
-        Value::Na => return Ok(NA.to_string()),
         _ => {
             return Err("str.format accepts numbers, bools, and strings"
                 .to_string()

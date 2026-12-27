@@ -286,6 +286,11 @@ impl Args<'_> {
         self.get(index).map_or(f64::NAN, Value::as_f64)
     }
 
+    /// The same for a `math.*` function, which can calculate with an infinite value.
+    pub fn operand(&self, index: usize) -> f64 {
+        self.get(index).map_or(f64::NAN, Value::operand)
+    }
+
     pub fn num_or(&self, index: usize, default: f64) -> f64 {
         self.get(index).map_or(default, Value::as_f64)
     }
@@ -408,6 +413,14 @@ impl<'a> Cx<'a> {
         let window = values.get(values.len().checked_sub(length)?..)?;
         self.work += length as u64;
         Some(window)
+    }
+
+    /// The last `length` values, or all values if there are not so many.
+    pub fn window_up_to(&mut self, track: Nums, length: usize) -> &[(usize, f64)] {
+        let values = &self.state.nums[track.0].0;
+        let window = &values[values.len().saturating_sub(length)..];
+        self.work += window.len() as u64;
+        window
     }
 
     /// Adds a value to the next track of values, if there is one. Gives the value `offset` places

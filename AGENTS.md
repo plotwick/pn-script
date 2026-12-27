@@ -6,7 +6,7 @@ A Pine Script v5 and v6 lexer, parser, and evaluator. The shared types come from
 
 1. Never add source code of TradingView or a community script. Write new code and new test scripts.
 2. An unsupported script feature must give a clear `Unsupported` diagnostic with a line and a column. It must never give a wrong value silently.
-3. Calculate expected test values by hand, or cite the public manual. Do not copy them from the output of the code.
+3. Calculate expected test values by hand, or cite the public manual. Do not copy them from the output of the code. The scripts in `tests/tradingview` are an exception, because a run on TradingView confirmed their values. If TradingView and the manual disagree, follow TradingView, and give the date in a comment.
 4. Do not add a dependency on Plotwick. This crate must work in any project.
 
 ## Checks

@@ -60,25 +60,49 @@ const CASES: &[Case] = &[
         closes: UP,
         expected: &[NAN, 10.5, 10.5, 12.0, 13.5],
     },
-    // alpha = 2 / (3 + 1) = 0.5, and the first value is the source:
-    // (11 + 10) / 2 = 10.5, (12 + 10.5) / 2 = 11.25, (13 + 11.25) / 2 = 12.125,
-    // (14 + 12.125) / 2 = 13.0625
+    // The first value is the simple average, (10 + 11 + 12) / 3 = 11. alpha = 2 / (3 + 1) = 0.5:
+    // (13 + 11) / 2 = 12, (14 + 12) / 2 = 13. TradingView agrees with this start.
     Case {
         call: "ta.ema(close, 3)",
         closes: UP,
-        expected: &[10.0, 10.5, 11.25, 12.125, 13.0625],
+        expected: &[NAN, NAN, 11.0, 12.0, 13.0],
     },
-    // (13 + 14) / 2 = 13.5, (12 + 13.5) / 2 = 12.75, (11 + 12.75) / 2 = 11.875,
-    // (10 + 11.875) / 2 = 10.9375
+    // (10 + 12 + 11) / 3 = 11, (14 + 11) / 2 = 12.5, (13 + 12.5) / 2 = 12.75
     Case {
         call: "ta.ema(close, 3)",
-        closes: DOWN,
-        expected: &[14.0, 13.5, 12.75, 11.875, 10.9375],
+        closes: MIXED,
+        expected: &[NAN, NAN, 11.0, 12.5, 12.75],
     },
     Case {
         call: "ta.ema(close, 3)",
         closes: FLAT,
-        expected: FLAT,
+        expected: &[NAN, NAN, 5.0, 5.0, 5.0],
+    },
+    // A `na` source gives `na` and does not change the average: (10 + 11 + 13) / 3 = 34 / 3,
+    // (14 + 34 / 3) / 2 = 38 / 3
+    Case {
+        call: "ta.ema(bar_index == 2 ? na : close, 3)",
+        closes: UP,
+        expected: &[NAN, NAN, NAN, 34.0 / 3.0, 38.0 / 3.0],
+    },
+    // For `ta.wma`, the gap has the value before it, 11. The window at the next bar is 11, 11, 13:
+    // (11 + 22 + 39) / 6 = 12, and then (11 + 26 + 42) / 6 = 79 / 6
+    Case {
+        call: "ta.wma(bar_index == 2 ? na : close, 3)",
+        closes: UP,
+        expected: &[NAN, NAN, NAN, 12.0, 79.0 / 6.0],
+    },
+    // `ta.highest` gives the best of the values that it has, after 3 bars.
+    Case {
+        call: "ta.highest(bar_index == 1 ? na : close, 3)",
+        closes: UP,
+        expected: &[NAN, NAN, 12.0, 13.0, 14.0],
+    },
+    // Each value must be more than the one before it, so a new high is not sufficient.
+    Case {
+        call: "ta.rising(close, 2) ? 1 : 0",
+        closes: MIXED,
+        expected: &[0.0, 0.0, 0.0, 0.0, 0.0],
     },
     // alpha = 2 / (1 + 1) = 1
     Case {

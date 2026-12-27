@@ -86,6 +86,8 @@ pub(crate) struct CExpr {
     pub span: Span,
     /// True if a part of the expression can run a request.
     pub has_request: bool,
+    /// True if a part of the expression can be a `CKind::ExprHistory`.
+    pub has_history: bool,
 }
 
 /// `is_bool` is true for a bool of version 6. Such a value is never `na`, so a missing value is

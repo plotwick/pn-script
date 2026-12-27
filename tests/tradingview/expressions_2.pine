@@ -1,0 +1,255 @@
+// Random expressions with all operators, `?:`, and `[]`.
+// The prices come from the number of the bar, so each host has the same data. Each check compares a
+// sum of 1,000 bars with our value. TradingView agreed with all of them on 2026-12-26: the plot
+// "Differences" is 0. The string `bad` has the numbers of the checks that do not agree.
+//@version=6
+indicator("TREE2")
+k = bar_index
+opn = 100 + (k * 7919 + 13) % 997 / 100.0
+cls = 100 + (k * 6101 + 7) % 991 / 100.0
+hgh = math.max(opn, cls) + (k * 31 + 3) % 17 / 100.0
+lwr = math.min(opn, cls) - (k * 37 + 5) % 19 / 100.0
+vol = 1000 + (k * 7727 + 11) % 10007
+acc(float x) =>
+    var float s = 0.0
+    if bar_index < 1000
+        s += (na(x) ? -7.77 : x) * (bar_index % 13 + 1)
+    s
+a = cls - opn
+b = hgh - lwr
+c = math.round(vol) % 7
+d = math.round(cls * 100) % 5
+p = cls > opn
+q = hgh - cls > cls - lwr
+r = vol > nz(vol[1])
+chk0 = acc(-c[1] - (b[2] - c[1])[1])
+chk1 = acc(math.max(math.max(3, 7), 3) == math.max(0.5, a[1]) != (p and (p or r)) ? 1 : 0)
+chk2 = acc(-3 >= b[2] ? 0.5 * d[3] : (not (7 != 3) or r) == r ? -(d[3] - c) : 2 / d[3] >= c[1] % b[2] ? 3 : -math.max(d, d[3]))
+chk3 = acc(2 / (a[1] / (d - (q ? d[3] : a))))
+chk4 = acc(p == p and (r and r and p) ? 1 : 0)
+chk5 = acc(a <= a ? (q ? 3 : 7) : q and r ? c[1] - -b : q and r ? 2 - b[2] : q == (p and not (p and r)) ? b[2] + b[2] : -(a[1] * a))
+chk6 = acc(d / b * (b - d % c[1] % d))
+chk7 = acc(c[1] < 7 ? a % 2 : q and p ? b[2] : (b - 2) / b)
+chk8 = acc((not q and not (b[2] != -b[2]) ? b : b) != 0.5 % b ? 1 : 0)
+chk9 = acc(p or r ? math.max(b - c, a[1]) : (p and p ? 7 : d[3]))
+chk10 = acc(-(b[2] / (0.5 / (0.5 * 2))) - d[3])
+chk11 = acc((d[3] != d ? a[1] : b[2]) >= (b * a > 0.5 ? d : d[3]) / b[2] ? 1 : 0)
+chk12 = acc(0.5 + b[2] - a[1] - (2 % (a[1] * 2))[1])
+chk13 = acc(2 >= 7 + d ? (d - 2)[3] : -d[3] == d[3] or a[1] != b[2] ? 3 - 7 - 7 : 0.5 <= c ? b : a[1] >= a[1] % 2 and q ? math.max(b - c, d) : d + d - d[3])
+chk14 = acc(-(c - (3 - a[1] + (c[1] + d[3]))))
+chk15 = acc(b < c[1] or q ? c : 3 * (p ? 7 : d))
+chk16 = acc(c % -(a[1] + math.max(a[1], 3)))
+chk17 = acc(a[1] * b * c + c[1] + d - c <= 0.5 * 3 - 2 ? 1 : 0)
+chk18 = acc(not q ? -(q ? d[3] : c) : -(d + d))
+chk19 = acc(not r or p ? -d[3] : (q ? b[2] : 2) * b[2])
+chk20 = acc(-b[2] * (3 + b[2] * (c[1] % 2)))
+chk21 = acc(not (r and c[1] != b[2]) ? math.max(c[1], b) : b[2] - (b[2] - d[3]))
+chk22 = acc(a != (3 - d[3] / d[3] % d) * (d / 3 + (c[1] + 2)) ? 1 : 0)
+chk23 = acc(r == p ? 2 : 3 % c[1] - b)
+chk24 = acc((math.max(a[1], b[2]))[1] / ((a)[2] - c[1]) % (r ? 0.5 % 0.5 : d))
+chk25 = acc(r and a - (q ? b : 3) != d % d ? 1 : 0)
+chk26 = acc(r or q ? 0.5 - c + 7 : 3 % c >= a and q ? 7 - 7 - d : 3 - -a)
+chk27 = acc(3 / a[1] - b[2] + 7 + math.max(7 % (b - a[1]), c[1]))
+chk28 = acc(d[3] * 0.5 % (a[1] / 3) != 0.5 - 7 ? 1 : 0)
+chk29 = acc(r or p or q ? b * (b[2] - 3) : r or not (3 == a and q) ? a / 3 : not (d % d[3] < 2 - 0.5) ? -b * a[1] : not (p or r) ? -(d % 0.5) : math.max(a % 0.5, 7))
+chk30 = acc(-b[2] / (r == (2 <= 0.5 and r) ? a : a))
+chk31 = acc(b[2] > b * (q or p ? math.max(2 % a, a[1]) : a[1]) ? 1 : 0)
+chk32 = acc(r and q ? (r ? 3 : 7) : r and q ? d - (b + 3) : -(3 / c))
+chk33 = acc(-(a % (a[1] - -((q ? c[1] : 2) / (d[3] / b)))))
+chk34 = acc(math.max(-2, b[2]) <= b % d ? 1 : 0)
+chk35 = acc(3 * (c * a[1]) <= b ? math.max(0.5 * d[3], d) : r == (d != a[1] % 3) ? a[1] : 3 * d / a)
+chk36 = acc(c - d[3] - c - (0.5 + 7) + d[3] * b)
+chk37 = acc(c >= c and (not r or q) ? 1 : 0)
+chk38 = acc((not (p or q or p) ? 7 - d * (a % d[3] / 3) : a))
+chk39 = acc(0.5 >= -(a / 0.5) == 3 + 0.5 / c[1] < b[2] ? 1 : 0)
+chk40 = acc(a < d[3] ? (-a[1])[1] : p or q == p ? 0.5 / a : not p and r ? a % d : (c - b)[3])
+chk41 = acc(-math.max(d, c[1]) - (3 - (d - 0.5)))
+chk42 = acc((not (2 > b) or b[2] == b[2]) and (r or p) ? 1 : 0)
+chk43 = acc((p ? a + (b[2] + b[2]) : 0.5) + c[1])
+chk44 = acc(c != (d - d[3]) % b[2] / (a / (d / d[3] / 3)) - c[1] ? 1 : 0)
+chk45 = acc(c > (q ? 2 : 7) ? 2 : d % 7 - 7)
+chk46 = acc(-(7 + d[3]) / (r ? 0.5 : a[1]))
+chk47 = acc(c[1] * c * math.max(d, b) == a ? 1 : 0)
+chk48 = acc((d[3] - a[1]) / (-(c[1] / 0.5) + b % b[2])[1])
+chk49 = acc(not (d - (0.5 + b[2]) != b + 3) ? 1 : 0)
+chk50 = acc(not r or q ? -d : not (q == b[2] >= 2) ? -a : b[2] + (b - a[1]))
+chk51 = acc(b - 2 / (2 % b[2]) / (0.5 * b % a[1]))
+chk52 = acc((a - a[1]) * 7 != a[1] or (r or p) ? 1 : 0)
+chk53 = acc((c + 3 - 2) * (a * (c[1] - b) / 0.5))
+chk54 = acc(2 >= a / b - (3 - 2) ? b - 3 % a[1] : 2 <= c[1] * d[3] ? c * d - b[2] : (c[1] - 0.5) * c[1])
+chk55 = acc(a[1] * d - (b[2] / b[2])[1])
+chk56 = acc(r or r and (p and q or d <= c[1]) == ((p or q) and q) ? 1 : 0)
+bad = ""
+int count = 0
+if math.abs(chk0 - (-24330.970000000012)) > 0.000001 + 0.00000001 * math.abs(-24330.970000000012) or na(chk0)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "0=" + str.tostring(chk0)
+    count += 1
+if math.abs(chk1 - (3462.0)) > 0.000001 + 0.00000001 * math.abs(3462.0) or na(chk1)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "1=" + str.tostring(chk1)
+    count += 1
+if math.abs(chk2 - (6908.38)) > 0.000001 + 0.00000001 * math.abs(6908.38) or na(chk2)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "2=" + str.tostring(chk2)
+    count += 1
+if math.abs(chk3 - (-2447.7261273623394)) > 0.000001 + 0.00000001 * math.abs(-2447.7261273623394) or na(chk3)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "3=" + str.tostring(chk3)
+    count += 1
+if math.abs(chk4 - (752.0)) > 0.000001 + 0.00000001 * math.abs(752.0) or na(chk4)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "4=" + str.tostring(chk4)
+    count += 1
+if math.abs(chk5 - (34890.0)) > 0.000001 + 0.00000001 * math.abs(34890.0) or na(chk5)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "5=" + str.tostring(chk5)
+    count += 1
+if math.abs(chk6 - (-6182.6849392565755)) > 0.000001 + 0.00000001 * math.abs(-6182.6849392565755) or na(chk6)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "6=" + str.tostring(chk6)
+    count += 1
+if math.abs(chk7 - (-86.79571428571441)) > 0.000001 + 0.00000001 * math.abs(-86.79571428571441) or na(chk7)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "7=" + str.tostring(chk7)
+    count += 1
+if math.abs(chk8 - (6994.0)) > 0.000001 + 0.00000001 * math.abs(6994.0) or na(chk8)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "8=" + str.tostring(chk8)
+    count += 1
+if math.abs(chk9 - (13777.229999999996)) > 0.000001 + 0.00000001 * math.abs(13777.229999999996) or na(chk9)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "9=" + str.tostring(chk9)
+    count += 1
+if math.abs(chk10 - (-62498.03999999993)) > 0.000001 + 0.00000001 * math.abs(-62498.03999999993) or na(chk10)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "10=" + str.tostring(chk10)
+    count += 1
+if math.abs(chk11 - (3735.0)) > 0.000001 + 0.00000001 * math.abs(3735.0) or na(chk11)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "11=" + str.tostring(chk11)
+    count += 1
+if math.abs(chk12 - (15862.740000000036)) > 0.000001 + 0.00000001 * math.abs(15862.740000000036) or na(chk12)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "12=" + str.tostring(chk12)
+    count += 1
+if math.abs(chk13 - (-76884.95999999999)) > 0.000001 + 0.00000001 * math.abs(-76884.95999999999) or na(chk13)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "13=" + str.tostring(chk13)
+    count += 1
+if math.abs(chk14 - (34914.029999999984)) > 0.000001 + 0.00000001 * math.abs(34914.029999999984) or na(chk14)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "14=" + str.tostring(chk14)
+    count += 1
+if math.abs(chk15 - (55344.0)) > 0.000001 + 0.00000001 * math.abs(55344.0) or na(chk15)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "15=" + str.tostring(chk15)
+    count += 1
+if math.abs(chk16 - (11238.239999999958)) > 0.000001 + 0.00000001 * math.abs(11238.239999999958) or na(chk16)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "16=" + str.tostring(chk16)
+    count += 1
+if math.abs(chk17 - (2511.0)) > 0.000001 + 0.00000001 * math.abs(2511.0) or na(chk17)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "17=" + str.tostring(chk17)
+    count += 1
+if math.abs(chk18 - (-24616.0)) > 0.000001 + 0.00000001 * math.abs(-24616.0) or na(chk18)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "18=" + str.tostring(chk18)
+    count += 1
+if math.abs(chk19 - (7599.387700000004)) > 0.000001 + 0.00000001 * math.abs(7599.387700000004) or na(chk19)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "19=" + str.tostring(chk19)
+    count += 1
+if math.abs(chk20 - (-124467.76269999996)) > 0.000001 + 0.00000001 * math.abs(-124467.76269999996) or na(chk20)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "20=" + str.tostring(chk20)
+    count += 1
+if math.abs(chk21 - (27313.270000000015)) > 0.000001 + 0.00000001 * math.abs(27313.270000000015) or na(chk21)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "21=" + str.tostring(chk21)
+    count += 1
+if math.abs(chk22 - (4958.0)) > 0.000001 + 0.00000001 * math.abs(4958.0) or na(chk22)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "22=" + str.tostring(chk22)
+    count += 1
+if math.abs(chk23 - (-2698.619999999998)) > 0.000001 + 0.00000001 * math.abs(-2698.619999999998) or na(chk23)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "23=" + str.tostring(chk23)
+    count += 1
+if math.abs(chk24 - (-21906.74680438733)) > 0.000001 + 0.00000001 * math.abs(-21906.74680438733) or na(chk24)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "24=" + str.tostring(chk24)
+    count += 1
+if math.abs(chk25 - (1306.0)) > 0.000001 + 0.00000001 * math.abs(1306.0) or na(chk25)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "25=" + str.tostring(chk25)
+    count += 1
+if math.abs(chk26 - (36494.23999999998)) > 0.000001 + 0.00000001 * math.abs(36494.23999999998) or na(chk26)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "26=" + str.tostring(chk26)
+    count += 1
+if math.abs(chk27 - (52396.64579122441)) > 0.000001 + 0.00000001 * math.abs(52396.64579122441) or na(chk27)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "27=" + str.tostring(chk27)
+    count += 1
+if math.abs(chk28 - (6983.0)) > 0.000001 + 0.00000001 * math.abs(6983.0) or na(chk28)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "28=" + str.tostring(chk28)
+    count += 1
+if math.abs(chk29 - (1621.9781333333362)) > 0.000001 + 0.00000001 * math.abs(1621.9781333333362) or na(chk29)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "29=" + str.tostring(chk29)
+    count += 1
+if math.abs(chk30 - (3604.6961449672685)) > 0.000001 + 0.00000001 * math.abs(3604.6961449672685) or na(chk30)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "30=" + str.tostring(chk30)
+    count += 1
+if math.abs(chk31 - (2701.0)) > 0.000001 + 0.00000001 * math.abs(2701.0) or na(chk31)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "31=" + str.tostring(chk31)
+    count += 1
+if math.abs(chk32 - (-11003.690000000011)) > 0.000001 + 0.00000001 * math.abs(-11003.690000000011) or na(chk32)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "32=" + str.tostring(chk32)
+    count += 1
+if math.abs(chk33 - (-2667.03)) > 0.000001 + 0.00000001 * math.abs(-2667.03) or na(chk33)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "33=" + str.tostring(chk33)
+    count += 1
+if math.abs(chk34 - (1127.0)) > 0.000001 + 0.00000001 * math.abs(1127.0) or na(chk34)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "34=" + str.tostring(chk34)
+    count += 1
+if math.abs(chk35 - (19416.791442232665)) > 0.000001 + 0.00000001 * math.abs(19416.791442232665) or na(chk35)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "35=" + str.tostring(chk35)
+    count += 1
+if math.abs(chk36 - (-18623.33999999997)) > 0.000001 + 0.00000001 * math.abs(-18623.33999999997) or na(chk36)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "36=" + str.tostring(chk36)
+    count += 1
+if math.abs(chk37 - (6244.0)) > 0.000001 + 0.00000001 * math.abs(6244.0) or na(chk37)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "37=" + str.tostring(chk37)
+    count += 1
+if math.abs(chk38 - (22.890000000000057)) > 0.000001 + 0.00000001 * math.abs(22.890000000000057) or na(chk38)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "38=" + str.tostring(chk38)
+    count += 1
+if math.abs(chk39 - (2805.0)) > 0.000001 + 0.00000001 * math.abs(2805.0) or na(chk39)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "39=" + str.tostring(chk39)
+    count += 1
+if math.abs(chk40 - (2086.0025278279822)) > 0.000001 + 0.00000001 * math.abs(2086.0025278279822) or na(chk40)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "40=" + str.tostring(chk40)
+    count += 1
+if math.abs(chk41 - (-35630.270000000004)) > 0.000001 + 0.00000001 * math.abs(-35630.270000000004) or na(chk41)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "41=" + str.tostring(chk41)
+    count += 1
+if math.abs(chk42 - (4314.0)) > 0.000001 + 0.00000001 * math.abs(4314.0) or na(chk42)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "42=" + str.tostring(chk42)
+    count += 1
+if math.abs(chk43 - (52944.49000000002)) > 0.000001 + 0.00000001 * math.abs(52944.49000000002) or na(chk43)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "43=" + str.tostring(chk43)
+    count += 1
+if math.abs(chk44 - (5608.0)) > 0.000001 + 0.00000001 * math.abs(5608.0) or na(chk44)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "44=" + str.tostring(chk44)
+    count += 1
+if math.abs(chk45 - (-20901.0)) > 0.000001 + 0.00000001 * math.abs(-20901.0) or na(chk45)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "45=" + str.tostring(chk45)
+    count += 1
+if math.abs(chk46 - (-27849.928734940444)) > 0.000001 + 0.00000001 * math.abs(-27849.928734940444) or na(chk46)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "46=" + str.tostring(chk46)
+    count += 1
+if math.abs(chk47 - (0.0)) > 0.000001 + 0.00000001 * math.abs(0.0) or na(chk47)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "47=" + str.tostring(chk47)
+    count += 1
+if math.abs(chk48 - (4450823069247818.0)) > 0.000001 + 0.00000001 * math.abs(4450823069247818.0) or na(chk48)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "48=" + str.tostring(chk48)
+    count += 1
+if math.abs(chk49 - (3.0)) > 0.000001 + 0.00000001 * math.abs(3.0) or na(chk49)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "49=" + str.tostring(chk49)
+    count += 1
+if math.abs(chk50 - (-12822.269999999997)) > 0.000001 + 0.00000001 * math.abs(-12822.269999999997) or na(chk50)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "50=" + str.tostring(chk50)
+    count += 1
+if math.abs(chk51 - (-4.935721238098035e+16)) > 0.000001 + 0.00000001 * math.abs(-4.935721238098035e+16) or na(chk51)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "51=" + str.tostring(chk51)
+    count += 1
+if math.abs(chk52 - (6994.0)) > 0.000001 + 0.00000001 * math.abs(6994.0) or na(chk52)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "52=" + str.tostring(chk52)
+    count += 1
+if math.abs(chk53 - (8871.775399999968)) > 0.000001 + 0.00000001 * math.abs(8871.775399999968) or na(chk53)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "53=" + str.tostring(chk53)
+    count += 1
+if math.abs(chk54 - (12226.080000000007)) > 0.000001 + 0.00000001 * math.abs(12226.080000000007) or na(chk54)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "54=" + str.tostring(chk54)
+    count += 1
+if math.abs(chk55 - (-7813.549999999995)) > 0.000001 + 0.00000001 * math.abs(-7813.549999999995) or na(chk55)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "55=" + str.tostring(chk55)
+    count += 1
+if math.abs(chk56 - (1605.0)) > 0.000001 + 0.00000001 * math.abs(1605.0) or na(chk56)
+    bad += (count % 4 == 0 ? "\n" : "  ") + "56=" + str.tostring(chk56)
+    count += 1
+plot(count, "Differences")

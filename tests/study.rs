@@ -181,7 +181,7 @@ fn a_switch_on_a_text_selects_an_average() {
     let body = "kind = input.string(\"EMA\", \"Kind\", options = [\"SMA\", \"EMA\"])\n\
                 average = switch kind\n    \"SMA\" => ta.sma(close, 3)\n    \"EMA\" => ta.ema(close, 3)\n\
                 plot(average)";
-    assert_plot(6, body, &[10.0, 10.5, 11.25, 12.125, 13.0625]);
+    assert_plot(6, body, &[NAN, NAN, 11.0, 12.0, 13.0]);
 }
 
 #[test]
@@ -653,4 +653,43 @@ fn many_plots_with_one_title_have_different_names() {
     let plots = run(&script(6, body), &[1.0]).plots;
     let names: Vec<_> = plots.iter().map(|plot| plot.name.as_str()).collect();
     assert_eq!(names, ["A", "A #2", "A #3", "A #2 #2"]);
+}
+
+#[test]
+fn an_expression_with_a_history_has_a_value_on_each_bar() {
+    // The closes go from 10 to 14, and the condition is true at bars 0, 2, and 4. TradingView gives
+    // the value of the bar before for `?:` and for `and`, and the last value of the branch for `if`.
+    let source = script(
+        6,
+        "r = bar_index % 2 == 0\nplot(r ? (close + 1)[1] : na)\n\
+         plot(r and (close + 1)[1] > 0 ? 1 : 0)\n\
+         f(x) => r ? (x + 1)[1] : na\nplot(f(close))\n\
+         float o = na\nif r\n    o := (close + 1)[1]\nplot(o)\n\
+         plot(r ? ta.sma(close, 2)[1] : na)\nplot(r ? ta.sma(close, 2) : na)",
+    );
+    let plots = run(&source, &[10.0, 11.0, 12.0, 13.0, 14.0]).plots;
+    let each_bar = [NAN, NAN, 12.0, NAN, 14.0];
+    assert_values(&plots[0].values, &each_bar, "?:");
+    assert_values(&plots[1].values, &[0.0, 0.0, 1.0, 0.0, 1.0], "and");
+    assert_values(&plots[2].values, &each_bar, "a function");
+    // Bar 1 has no value of its own, so the value is from bar 0.
+    assert_values(&plots[3].values, &[NAN, NAN, 11.0, NAN, 13.0], "if");
+    // The averages of bars 1 and 3 are 10.5 and 12.5.
+    assert_values(
+        &plots[4].values,
+        &[NAN, NAN, 10.5, NAN, 12.5],
+        "ta.sma with []",
+    );
+    // With no `[]`, the average uses only the bars 0, 2, and 4.
+    assert_values(&plots[5].values, &[NAN, NAN, 11.0, NAN, 13.0], "ta.sma");
+}
+
+#[test]
+fn a_function_accepts_the_result_of_a_division_by_zero() {
+    // These values come from TradingView.
+    let body = "z = bar_index * 0\nplot(1 / math.max(7 / z, 1))\nplot(1 / math.log(z))\n\
+                plot(nz(7 / z, 3))\nplot(na(7 / z) ? 1 : 0)\nplot(7 / z)\nplot(ta.sma(7 / z, 1))";
+    let plots = run(&script(6, body), &[1.0]).plots;
+    let values: Vec<f64> = plots.iter().map(|plot| plot.values[0]).collect();
+    assert_values(&values, &[0.0, 0.0, 3.0, 1.0, NAN, NAN], body);
 }

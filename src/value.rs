@@ -10,8 +10,9 @@ use crate::builtins::array::{ArrayRef, ElemType};
 
 /// A value of a running script.
 ///
-/// A `Float` is always finite. A calculation with no finite result, for example a division by
-/// zero, gives `Na`.
+/// A `Float` is never NaN. The result of an operator can be infinite, for example `7 / 0`. As on
+/// TradingView, such a value is `na` for each function, but `1 / (7 / 0)` is 0 and `7 / 0 > 5` is
+/// true.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Value {
     Na,
@@ -97,6 +98,15 @@ impl Value {
         }
     }
 
+    /// The result of an operator or of a `math.*` function. Only NaN becomes `Na`.
+    pub fn operator_result(value: f64) -> Self {
+        if value.is_nan() {
+            Self::Na
+        } else {
+            Self::Float(value)
+        }
+    }
+
     pub fn str(text: &str) -> Self {
         Self::Str(text.into())
     }
@@ -116,7 +126,11 @@ impl Value {
     }
 
     pub fn is_na(&self) -> bool {
-        matches!(self, Self::Na)
+        match self {
+            Self::Na => true,
+            Self::Float(value) => value.is_infinite(),
+            _ => false,
+        }
     }
 
     /// The type of the value. A constant of a family, for example `size.small`, is a string here.
@@ -138,8 +152,14 @@ impl Value {
         }
     }
 
-    /// The number, or NaN if the value is not a number. `true` is 1 and `false` is 0.
+    /// The number, or NaN if the value is `na` or not a number. `true` is 1 and `false` is 0.
     pub fn as_f64(&self) -> f64 {
+        let value = self.operand();
+        if value.is_finite() { value } else { f64::NAN }
+    }
+
+    /// The same for an operator or a `math.*` function, which can calculate with an infinite value.
+    pub fn operand(&self) -> f64 {
         match self {
             Self::Int(value) => *value as f64,
             Self::Float(value) => *value,
@@ -152,7 +172,7 @@ impl Value {
     pub fn as_int(&self) -> Option<i64> {
         match self {
             Self::Int(value) => Some(*value),
-            Self::Float(value) => Some(*value as i64),
+            Self::Float(value) if value.is_finite() => Some(*value as i64),
             _ => None,
         }
     }
@@ -171,7 +191,7 @@ impl Value {
             Self::Na => Some(false),
             Self::Bool(value) => Some(*value),
             Self::Int(value) => Some(*value != 0),
-            Self::Float(value) => Some(*value != 0.0),
+            Self::Float(value) => Some(value.is_finite() && *value != 0.0),
             _ => None,
         }
     }
@@ -262,21 +282,22 @@ impl Ty {
     }
 }
 
-/// Rounds to nine decimals. All comparison operators do this with their operands (user manual,
-/// page "Type system", section "float").
-fn round_for_comparison(value: f64) -> f64 {
-    let scaled = (value * 1e9).round();
-    // The product of a very large value has no finite result, and such a value has no decimals.
-    if scaled.is_finite() {
-        scaled / 1e9
-    } else {
-        value
-    }
-}
+/// Two numbers are equal if their difference is not more than this.
+///
+/// The user manual, page "Type system", says that the operators round to nine decimals. But on
+/// TradingView `0.0000000001 > 0` is false and `1.0000000001 > 1` is true, because the difference in
+/// the second one is a little more than this value (2026-12-26).
+const TOLERANCE: f64 = 1e-10;
 
-/// Compares two numbers as the comparison operators do. NaN gives `None`.
+/// Compares two numbers as the comparison operators do. NaN gives `None`, and so do two infinite
+/// values with the same sign.
 pub(crate) fn compare_numbers(a: f64, b: f64) -> Option<std::cmp::Ordering> {
-    round_for_comparison(a).partial_cmp(&round_for_comparison(b))
+    let difference = a - b;
+    if difference.abs() <= TOLERANCE {
+        Some(std::cmp::Ordering::Equal)
+    } else {
+        difference.partial_cmp(&0.0)
+    }
 }
 
 /// The result of an arithmetic operator. `None` means that the operator does not accept the types.
@@ -287,9 +308,9 @@ pub(crate) fn arithmetic(op: BinOp, a: &Value, b: &Value) -> Option<Value> {
         (Na, Na | Int(_) | Float(_)) | (Int(_) | Float(_), Na) => Na,
         (Na, Str(_)) | (Str(_), Na) if op == BinOp::Add => Na,
         (Int(a), Int(b)) => int_arithmetic(op, *a, *b)
-            .unwrap_or_else(|| Value::num(float_arithmetic(op, *a as f64, *b as f64))),
+            .unwrap_or_else(|| Value::operator_result(float_arithmetic(op, *a as f64, *b as f64))),
         (Int(_) | Float(_), Int(_) | Float(_)) => {
-            Value::num(float_arithmetic(op, a.as_f64(), b.as_f64()))
+            Value::operator_result(float_arithmetic(op, a.operand(), b.operand()))
         }
         _ => return None,
     })
@@ -302,12 +323,7 @@ fn int_arithmetic(op: BinOp, a: i64, b: i64) -> Option<Value> {
         BinOp::Sub => a.checked_sub(b),
         BinOp::Mul => a.checked_mul(b),
         BinOp::Rem if b == 0 => return Some(Value::Na),
-        // The remainder has the sign of the divisor, because the quotient is rounded down.
-        BinOp::Rem => {
-            let rest = a.checked_rem(b)?;
-            let is_other_sign = rest != 0 && (rest < 0) != (b < 0);
-            Some(if is_other_sign { rest + b } else { rest })
-        }
+        BinOp::Rem => a.checked_rem(b),
         // A division of two series gives a fraction in version 5 and in version 6.
         _ => None,
     };
@@ -320,8 +336,9 @@ fn float_arithmetic(op: BinOp, a: f64, b: f64) -> f64 {
         BinOp::Sub => a - b,
         BinOp::Mul => a * b,
         BinOp::Div => a / b,
-        // User manual, page "Operators": the modulo rounds the quotient down.
-        BinOp::Rem => a - b * (a / b).floor(),
+        // The result has the sign of `a`. The user manual, page "Operators", says that the modulo
+        // rounds the quotient down, but TradingView gives -3 for `-7 % 4` (2026-12-26).
+        BinOp::Rem => a % b,
         _ => f64::NAN,
     }
 }
@@ -335,7 +352,7 @@ pub(crate) fn const_int_division(a: i64, b: i64) -> Value {
 /// page "Type system", section "na value"). `None` means that the types do not agree.
 pub(crate) fn compare(op: BinOp, a: &Value, b: &Value) -> Option<bool> {
     use std::cmp::Ordering;
-    if a.is_na() || b.is_na() {
+    if matches!(a, Value::Na) || matches!(b, Value::Na) {
         return Some(false);
     }
     let equality = |same: bool| match op {
@@ -346,7 +363,12 @@ pub(crate) fn compare(op: BinOp, a: &Value, b: &Value) -> Option<bool> {
     let ordering = match (a, b) {
         (Value::Int(a), Value::Int(b)) => a.cmp(b),
         (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
-            compare_numbers(a.as_f64(), b.as_f64())?
+            let is_equality = matches!(op, BinOp::Eq | BinOp::Ne);
+            match compare_numbers(a.operand(), b.operand()) {
+                // An infinite value has an order, but it is not equal or different.
+                Some(ordering) if !(is_equality && (a.is_na() || b.is_na())) => ordering,
+                _ => return Some(false),
+            }
         }
         (Value::Bool(a), Value::Bool(b)) => return equality(a == b),
         (Value::Str(a), Value::Str(b)) => return equality(a == b),
@@ -396,7 +418,7 @@ mod tests {
             assert_eq!(arithmetic(op, &Na, &Int(2)), Some(Na));
             assert_eq!(arithmetic(op, &Float(2.0), &Na), Some(Na));
         }
-        assert_eq!(arithmetic(BinOp::Div, &Int(1), &Int(0)), Some(Na));
+        assert_eq!(arithmetic(BinOp::Div, &Int(0), &Int(0)), Some(Na));
         assert_eq!(arithmetic(BinOp::Rem, &Int(1), &Int(0)), Some(Na));
     }
 
@@ -409,12 +431,30 @@ mod tests {
     }
 
     #[test]
-    fn a_remainder_has_the_sign_of_the_divisor() {
-        // -1 - 100 * floor(-0.01) = -1 + 100
-        assert_eq!(arithmetic(BinOp::Rem, &Int(-1), &Int(100)), Some(Int(99)));
-        assert_eq!(arithmetic(BinOp::Rem, &Int(7), &Int(-4)), Some(Int(-1)));
-        let rest = arithmetic(BinOp::Rem, &Float(-1.0), &Int(100));
-        assert_eq!(rest, Some(Float(99.0)));
+    fn a_remainder_has_the_sign_of_the_dividend() {
+        // These values come from TradingView.
+        for (a, b, rest) in [(7, 4, 3), (-7, 4, -3), (7, -4, 3), (-7, -4, -3)] {
+            assert_eq!(arithmetic(BinOp::Rem, &Int(a), &Int(b)), Some(Int(rest)));
+        }
+        let rest = arithmetic(BinOp::Rem, &Float(-7.5), &Int(4));
+        assert_eq!(rest, Some(Float(-3.5)));
+        assert_eq!(arithmetic(BinOp::Rem, &Float(7.5), &Int(0)), Some(Na));
+    }
+
+    #[test]
+    fn a_division_by_zero_is_na_but_an_operator_can_use_it() {
+        // These values come from TradingView.
+        let infinite = arithmetic(BinOp::Div, &Int(7), &Int(0)).unwrap();
+        assert!(infinite.is_na() && infinite.as_f64().is_nan());
+        assert_eq!(infinite.as_int(), None);
+        let inverse = arithmetic(BinOp::Div, &Int(1), &infinite);
+        assert_eq!(inverse, Some(Float(0.0)));
+        assert_eq!(compare(BinOp::Gt, &infinite, &Int(5)), Some(true));
+        assert_eq!(compare(BinOp::Le, &Int(5), &infinite), Some(true));
+        assert_eq!(compare(BinOp::Ne, &infinite, &Int(5)), Some(false));
+        assert_eq!(compare(BinOp::Ge, &infinite, &infinite), Some(false));
+        assert_eq!(arithmetic(BinOp::Rem, &Int(5), &infinite), Some(Float(5.0)));
+        assert_eq!(arithmetic(BinOp::Mul, &infinite, &Int(0)), Some(Na));
     }
 
     #[test]
@@ -438,12 +478,30 @@ mod tests {
     }
 
     #[test]
-    fn a_comparison_uses_nine_decimals() {
+    fn a_comparison_has_a_tolerance() {
         let sum = Float(0.1 + 0.2);
         assert_eq!(compare(BinOp::Eq, &sum, &Float(0.3)), Some(true));
         assert_eq!(compare(BinOp::Gt, &sum, &Float(0.3)), Some(false));
         let near = Float(1.00000001);
         assert_eq!(compare(BinOp::Eq, &near, &Int(1)), Some(false));
+        // These values come from TradingView.
+        for (a, b, is_more) in [
+            (1.0 + 1e-10, 1.0, true),
+            (1.0 + 1e-11, 1.0, false),
+            (1e-10, 0.0, false),
+            (1e-9, 0.0, true),
+        ] {
+            assert_eq!(
+                compare(BinOp::Gt, &Float(a), &Float(b)),
+                Some(is_more),
+                "{a}"
+            );
+            assert_eq!(
+                compare(BinOp::Eq, &Float(a), &Float(b)),
+                Some(!is_more),
+                "{a}"
+            );
+        }
         let large = compare(BinOp::Lt, &Float(1e300), &Float(1e301));
         assert_eq!(large, Some(true));
     }

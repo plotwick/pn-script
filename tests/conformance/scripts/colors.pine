@@ -1,7 +1,7 @@
 // color.new(#102030, 40) has the parts 16, 32, 48 and the transparency 40.
 // color.rgb(300, 1, 2) keeps 255 as the largest part.
 // The gradient from 0 to 100 at the value 25 is 25 % of the way from black to #C86432:
-// 200 * 0.25 = 50, 100 * 0.25 = 25, 50 * 0.25 = 12.5, which becomes 13.
+// 200 * 0.25 = 50, 100 * 0.25 = 25, 50 * 0.25 = 12.5, which becomes 12.
 //@version=6
 indicator("Colors")
 base = color.new(#102030, 40)

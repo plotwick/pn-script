@@ -86,14 +86,14 @@ pub static FUNCTIONS: &[Builtin] = &[
         }
     }),
     average("ta.dev", |cx, source, length| {
-        window(cx, source, length, |values| {
+        bar_window(cx, source, length, |values| {
             let mean = mean(values);
             let sum: f64 = values.iter().map(|(_, v)| (v - mean).abs()).sum();
             sum / values.len() as f64
         })
     }),
     average("ta.cci", |cx, source, length| {
-        window(cx, source, length, |values| {
+        bar_window(cx, source, length, |values| {
             let mean = mean(values);
             let sum: f64 = values.iter().map(|(_, v)| (v - mean).abs()).sum();
             let deviation = sum / values.len() as f64;
@@ -186,7 +186,8 @@ pub static FUNCTIONS: &[Builtin] = &[
             let (highest, _) = best(cx, args.num(1), length, f64::gt);
             let (lowest, _) = best(cx, args.num(2), length, f64::lt);
             let part = (args.num(0) - lowest) / (highest - lowest);
-            Ok(Value::num(100.0 * part))
+            // `fixnan`: a missing value keeps the last result.
+            Ok(Value::num(last_valid(cx, 100.0 * part)))
         },
     ),
     // The reference manual says that these three functions give `na` for a `na` value.
@@ -270,9 +271,16 @@ pub static FUNCTIONS: &[Builtin] = &[
         &[Param::new("condition", Kind::Cond)],
         Ret::Int,
         |cx, args| {
-            let last = cx.value_back(args.cond(0).then_some(Value::Na), 0)?;
-            let bar = cx.env.bar;
-            Ok(last.map_or(Value::Na, |(at, _)| Value::Int((bar - at) as i64)))
+            // This is a count of calls. They are the bars, if the call runs on each bar.
+            let track = cx.track();
+            let last = cx.back(track, 0);
+            let count = if args.cond(0) { 0.0 } else { last + 1.0 };
+            cx.push(track, count);
+            Ok(if count.is_nan() {
+                Value::Na
+            } else {
+                Value::Int(count as i64)
+            })
         },
     ),
     Builtin::series("ta.rising", SOURCE_LENGTH, Ret::Bool, |cx, args| {
@@ -398,28 +406,33 @@ fn window(cx: &mut Cx, source: f64, length: usize, f: impl Fn(&[(usize, f64)]) -
     cx.window(track, length).map_or(f64::NAN, f)
 }
 
+/// Calculates on the values of the last `length` calls. One `na` value gives `na`.
+fn bar_window(cx: &mut Cx, source: f64, length: usize, f: impl Fn(&[(usize, f64)]) -> f64) -> f64 {
+    let track = cx.track_with(source);
+    cx.window(track, length).map_or(f64::NAN, f)
+}
+
 fn sma(cx: &mut Cx, source: f64, length: usize) -> f64 {
     window(cx, source, length, mean)
 }
 
-/// The first value is the source itself.
 fn ema(cx: &mut Cx, source: f64, length: usize) -> f64 {
-    let alpha = 2.0 / (length as f64 + 1.0);
-    let track = cx.track();
-    let last = cx.back(track, 0);
-    smooth(cx, track, last, source, alpha, source)
+    smooth(cx, source, length, 2.0 / (length as f64 + 1.0))
 }
 
-/// The first value is the simple average of the first full window.
 fn rma(cx: &mut Cx, source: f64, length: usize) -> f64 {
+    smooth(cx, source, length, 1.0 / length as f64)
+}
+
+/// An exponential average. The first value is the simple average of the first `length` values that
+/// are not `na`. A `na` source gives `na`, and it does not change the average.
+///
+/// The reference manual shows an `ema` that starts with the source, but TradingView does not do this
+/// (2026-12-26).
+fn smooth(cx: &mut Cx, source: f64, length: usize, alpha: f64) -> f64 {
     let first = sma(cx, source, length);
     let track = cx.track();
     let last = cx.back(track, 0);
-    smooth(cx, track, last, source, 1.0 / length as f64, first)
-}
-
-/// One step of an exponential average. A `na` source does not change it.
-fn smooth(cx: &mut Cx, track: super::Nums, last: f64, source: f64, alpha: f64, first: f64) -> f64 {
     let next = if source.is_nan() {
         last
     } else if last.is_nan() {
@@ -428,11 +441,19 @@ fn smooth(cx: &mut Cx, track: super::Nums, last: f64, source: f64, alpha: f64, f
         alpha * source + (1.0 - alpha) * last
     };
     cx.push(track, next);
-    next
+    if source.is_nan() { f64::NAN } else { next }
 }
 
+/// For a `na` source, the window has the last value that is not `na`, and the result is `na`. The
+/// first result needs `length` values that are not `na`.
 fn wma(cx: &mut Cx, source: f64, length: usize) -> f64 {
-    window(cx, source, length, |values| {
+    let is_ready = !sma(cx, source, length).is_nan();
+    let filled = last_valid(cx, source);
+    let track = cx.track_with(filled);
+    if source.is_nan() || !is_ready {
+        return f64::NAN;
+    }
+    cx.window(track, length).map_or(f64::NAN, |values| {
         // The oldest value has the weight 1.
         let weighted = values.iter().enumerate();
         let sum: f64 = weighted.map(|(index, (_, v))| v * (index + 1) as f64).sum();
@@ -457,17 +478,22 @@ fn squares(cx: &mut Cx, source: f64, length: usize, biased: bool) -> f64 {
 }
 
 /// The best value of a window, and its distance from the current bar as 0 or a negative number.
+///
+/// The window has the last `length` values that are not `na`. After the first `length` bars of the
+/// chart it can have fewer values, but one or more.
 fn best(
     cx: &mut Cx,
     source: f64,
     length: usize,
     is_better: fn(&f64, &f64) -> bool,
 ) -> (f64, Value) {
+    let is_ready = cx.env.bar >= length - 1;
     let track = cx.track_valid(source);
     let bar = cx.env.bar as i64;
-    let Some(values) = cx.window(track, length) else {
+    let values = cx.window_up_to(track, length);
+    if !is_ready {
         return (f64::NAN, Value::Na);
-    };
+    }
     let newest_first = values.iter().rev().copied();
     let better = |best: (usize, f64), next: (usize, f64)| {
         if is_better(&next.1, &best.1) {
@@ -497,7 +523,8 @@ fn change(cx: &mut Cx, source: f64, length: usize) -> f64 {
 
 /// Tells if the first source crossed over, or under, the second one.
 fn crossed(cx: &mut Cx, args: &Args) -> (bool, bool) {
-    let (a, b) = (args.num(0), args.num(1));
+    // `fixnan`: a missing value keeps the last one.
+    let (a, b) = (last_valid(cx, args.num(0)), last_valid(cx, args.num(1)));
     let (a_track, b_track) = (cx.track_with(a), cx.track_with(b));
     let now = compare_numbers(a, b);
     let before = compare_numbers(cx.back(a_track, 1), cx.back(b_track, 1));
@@ -521,7 +548,7 @@ fn true_range(env: Env, handle_na: bool) -> f64 {
     }
 }
 
-/// The sum of all values. It ignores `na`, and it is `na` before the first value.
+/// The sum of all values. A `na` value gives `na`, and it does not change the sum.
 fn cumulative(cx: &mut Cx, source: f64) -> f64 {
     let track = cx.track();
     let last = cx.back(track, 0);
@@ -531,17 +558,17 @@ fn cumulative(cx: &mut Cx, source: f64) -> f64 {
         (false, false) => last + source,
     };
     cx.push(track, next);
-    next
+    if source.is_nan() { f64::NAN } else { next }
 }
 
-/// Tells if the source is better than each of the `length` values before it.
+/// Tells if each of the last `length` values is better than the value before it.
 fn trend(cx: &mut Cx, args: &Args, is_better: fn(&f64, &f64) -> bool) -> Result {
     let (source, length) = (args.num(0), args.length(1)?);
     let track = cx.track_valid(source);
-    let values = cx.window(track, length + 1);
+    let values = cx.window(track, length.saturating_add(1));
     Ok(Value::Bool(values.is_some_and(|values| {
-        let before = &values[..length];
-        before.iter().all(|(_, value)| is_better(&source, value))
+        let mut pairs = values.windows(2);
+        pairs.all(|pair| is_better(&pair[1].1, &pair[0].1))
     })))
 }
 
@@ -556,12 +583,8 @@ fn regression(values: &[(usize, f64)], offset: f64) -> f64 {
         products += x * (y - mean_y);
         squares += x * x;
     }
-    // One value gives a flat line.
-    let slope = if squares == 0.0 {
-        0.0
-    } else {
-        products / squares
-    };
+    // One value has no line, so the result is NaN.
+    let slope = products / squares;
     mean_y + slope * (count - 1.0 - offset - mean_x)
 }
 
@@ -662,8 +685,13 @@ fn dmi(cx: &mut Cx, length: usize, smoothing: usize) -> Value {
     if let Some(before) = cx.env.bar.checked_sub(1) {
         let before = cx.env.bar_at(before);
         let (rise, fall) = (bar.high - before.high, before.low - bar.low);
-        up = if rise > fall && rise > 0.0 { rise } else { 0.0 };
-        down = if fall > rise && fall > 0.0 { fall } else { 0.0 };
+        // The comparison has the tolerance of the operators. A rounding error must not select one of
+        // two equal movements.
+        let is_more = |a: f64, b: f64| compare_numbers(a, b) == Some(Ordering::Greater);
+        let is_up = is_more(rise, fall) && is_more(rise, 0.0);
+        let is_down = is_more(fall, rise) && is_more(fall, 0.0);
+        up = if is_up { rise } else { 0.0 };
+        down = if is_down { fall } else { 0.0 };
     }
     let range = true_range(cx.env, false);
     let range = rma(cx, range, length);

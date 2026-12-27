@@ -74,6 +74,7 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
         requests: Vec::new(),
         request_sites: HashMap::new(),
         request_calls: 0,
+        histories: 0,
         outputs: Vec::new(),
         output_names: Names::default(),
         header: None,
@@ -181,6 +182,7 @@ impl Typed {
                 kind,
                 span,
                 has_request: false,
+                has_history: false,
             },
             ty,
             constant: None,
@@ -279,6 +281,8 @@ struct Checker<'a> {
     request_sites: HashMap<CallSiteId, u32>,
     /// The count of the calls up to now that can run a request.
     request_calls: usize,
+    /// The count of the expressions with a history up to now.
+    histories: usize,
     outputs: Vec<OutputInfo>,
     output_names: Names,
     header: Option<Header>,
@@ -730,9 +734,10 @@ impl<'a> Checker<'a> {
         }
         if let Some(op) = op {
             let left = Typed::new(CKind::Slot(slot), name.span, ty.clone());
-            let has_request = value.expr.has_request;
+            let (has_request, has_history) = (value.expr.has_request, value.expr.has_history);
             value = self.binary(op, left, value, span);
             value.expr.has_request = has_request;
+            value.expr.has_history = has_history;
         }
         if value.ty == Ty::Void || !self.agrees(&ty, &value.ty) {
             let message = format!(
@@ -858,9 +863,10 @@ impl<'a> Checker<'a> {
 /// Expressions.
 impl<'a> Checker<'a> {
     fn expr(&mut self, ctx: &mut Ctx, expr: &'a Expr) -> Typed {
-        let before = self.request_calls;
+        let before = (self.request_calls, self.histories);
         let mut value = self.any_expr(ctx, expr);
-        value.expr.has_request = self.request_calls > before;
+        value.expr.has_request = self.request_calls > before.0;
+        value.expr.has_history = self.histories > before.1;
         value
     }
 
@@ -1064,12 +1070,13 @@ impl<'a> Checker<'a> {
             rights.push((*op, rhs, *span));
             first = lhs;
         }
-        let before = self.request_calls;
+        let before = (self.request_calls, self.histories);
         let mut left = self.expr(ctx, first);
         while let Some((op, right, span)) = rights.pop() {
             let right = self.expr(ctx, right);
             left = self.binary(op, left, right, span);
-            left.expr.has_request = self.request_calls > before;
+            left.expr.has_request = self.request_calls > before.0;
+            left.expr.has_history = self.histories > before.1;
         }
         left
     }
@@ -1186,7 +1193,7 @@ impl<'a> Checker<'a> {
             span,
         } = last
         {
-            let before = self.request_calls;
+            let before = (self.request_calls, self.histories);
             let cond = self.expr(ctx, cond);
             ctx.branches += 1;
             let then = self.expr(ctx, then);
@@ -1197,7 +1204,8 @@ impl<'a> Checker<'a> {
         ctx.branches = branches;
         while let Some((before, cond, then, span)) = parts.pop() {
             value = self.ternary(cond, then, value, span);
-            value.expr.has_request = self.request_calls > before;
+            value.expr.has_request = self.request_calls > before.0;
+            value.expr.has_history = self.histories > before.1;
         }
         value
     }
@@ -1282,6 +1290,7 @@ impl<'a> Checker<'a> {
             kind => {
                 let slot = self.new_slot(ctx);
                 self.keep_history(ctx, slot);
+                self.histories += 1;
                 CKind::ExprHistory {
                     slot,
                     value: Box::new(CExpr { kind, ..base.expr }),

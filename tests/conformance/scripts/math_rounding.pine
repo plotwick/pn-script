@@ -1,7 +1,8 @@
-// A tie goes up: round(2.5) = 3 and round(-2.5) = -2.
+// A tie goes away from 0: round(2.5) = 3 and round(-2.5) = -3. The second value is from TradingView.
 // round(1.2345, 2) = 1.23, floor(-1.5) = -2, ceil(-1.5) = -1
 // The price step is 0.01: 1.236 becomes 1.24.
-// The remainder has the sign of the divisor: -7 - 3 * floor(-7 / 3) = -7 + 9 = 2.
+// The remainder has the sign of the left side: -7 + 2 * 3 = -1. TradingView gives this value, but the
+// user manual says that the quotient is rounded down, which gives 2.
 // 0.1 + 0.2 is equal to 0.3, because a comparison uses 9 decimals.
 //@version=6
 indicator("Rounding")

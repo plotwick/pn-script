@@ -729,6 +729,7 @@ impl<'a> Instance<'a> {
                 let decides = *op == BinOp::Or;
                 let first = self.condition(&left, operands[0].span)?;
                 if *is_lazy && first == decides {
+                    self.keep_histories(frame, &operands[1])?;
                     self.skip(frame, &operands[1])?;
                     return Ok(Value::Bool(decides));
                 }
@@ -749,10 +750,41 @@ impl<'a> Instance<'a> {
         while let CKind::Ternary(parts) = &expr.kind {
             self.steps += 1;
             let selected = if self.cond(frame, &parts[0])? { 1 } else { 2 };
+            self.keep_histories(frame, &parts[3 - selected])?;
             self.skip(frame, &parts[3 - selected])?;
             expr = &parts[selected];
         }
         self.eval(frame, expr)
+    }
+
+    /// Calculates each `x` of an `(x)[1]` in an expression that `?:`, `and`, or `or` does not
+    /// evaluate at this bar.
+    ///
+    /// On TradingView, such an `x` has a value on each bar on which its statement runs, also if the
+    /// part of the statement around it does not run. This is not in the user manual, and it is not
+    /// so for an `if`, for a `switch`, or for a call such as `ta.sma` with no `[]` (2026-12-26).
+    #[inline(never)]
+    fn keep_histories(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<()> {
+        // The chains of `?:` and of the binary operators are deep, so this is a loop.
+        let mut waiting = vec![expr];
+        while let Some(expr) = waiting.pop() {
+            if !expr.has_history {
+                continue;
+            }
+            self.steps += 1;
+            if let CKind::ExprHistory { slot, value, .. } = &expr.kind {
+                let result = self.attempt(frame, value)?;
+                self.set(frame, *slot, result, value.span)?;
+            }
+            let (mut parts, _) = expr.parts();
+            if let CKind::ExprHistory { offset, .. } = &expr.kind {
+                // The evaluation of the value found the histories in it.
+                parts = vec![offset];
+            }
+            parts.reverse();
+            waiting.extend(parts);
+        }
+        Ok(())
     }
 
     fn check_stack(&self, span: Span) -> EvalResult<()> {
