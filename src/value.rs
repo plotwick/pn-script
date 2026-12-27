@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use barscope_core::Color;
+use study_core::Color;
 
 use crate::ast::BinOp;
 use crate::builtins::array::{ArrayRef, ElemType};

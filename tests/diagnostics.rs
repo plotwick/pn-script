@@ -4,9 +4,9 @@
 
 mod common;
 
-use barscope_core::DiagnosticCode::{Runtime, Semantic, Syntax, Unsupported};
-use barscope_core::{InputValue, Severity};
 use common::{daily, errors, one_error, run, run_on, script};
+use study_core::DiagnosticCode::{Runtime, Semantic, Syntax, Unsupported};
+use study_core::{InputValue, Severity};
 
 /// Checks a one-line body, which is on line 3.
 #[track_caller]
@@ -365,7 +365,7 @@ fn a_request_needs_a_constant_symbol_and_time_frame() {
 }
 
 #[test]
-fn a_request_reports_a_part_that_barscope_does_not_have() {
+fn a_request_reports_a_part_that_the_crate_does_not_have() {
     let call = |rest: &str| format!("x = request.security(\"A\", \"D\", {rest})");
     unsupported(
         "x = request.security(\"A\", \"2D\", close)",

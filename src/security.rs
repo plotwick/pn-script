@@ -3,7 +3,7 @@
 //! The rules come from the user manual, page "Other timeframes and data". This module is public
 //! only for its tests.
 
-use barscope_core::{
+use study_core::{
     BarSeries, DataContext, DiagnosticCode, InputValues, SeriesRequest, Span, TimeFrame,
 };
 
@@ -298,7 +298,7 @@ mod tests {
     use super::*;
     use crate::check::check;
     use crate::parser::parse;
-    use barscope_core::InputValue;
+    use study_core::InputValue;
 
     #[test]
     fn a_time_frame_is_minutes_or_a_letter() {

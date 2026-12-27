@@ -1,9 +1,9 @@
 //! Tests for the lexer and the parser on short snippets.
 
-use barscope_pine::ast::{Arg, BinOp, Block, DeclMode, Expr, Ident, Lit, Stmt, TypeRef, UnOp};
-use barscope_pine::token::TokenKind::{self, *};
-use barscope_pine::token::{self, Keyword};
-use barscope_pine::{lex, parse, version};
+use pinescript::ast::{Arg, BinOp, Block, DeclMode, Expr, Ident, Lit, Stmt, TypeRef, UnOp};
+use pinescript::token::TokenKind::{self, *};
+use pinescript::token::{self, Keyword};
+use pinescript::{lex, parse, version};
 
 /// The token kinds of a source with no error.
 #[track_caller]
@@ -161,7 +161,7 @@ fn last(block: &Block) -> String {
 
 #[test]
 fn lex_numbers_and_colors() {
-    let color = |r, g, b, a| ColorLit(barscope_core::Color { r, g, b, a });
+    let color = |r, g, b, a| ColorLit(study_core::Color { r, g, b, a });
     let cases = [
         ("1", Int(1)),
         ("1.5", Float(1.5)),

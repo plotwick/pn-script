@@ -699,7 +699,7 @@ fn order(a: &Value, b: &Value) -> Ordering {
 
 #[cfg(test)]
 mod tests {
-    use barscope_core::{BarSeries, TimeFrame};
+    use study_core::{BarSeries, TimeFrame};
 
     use super::*;
     use crate::builtins::State;

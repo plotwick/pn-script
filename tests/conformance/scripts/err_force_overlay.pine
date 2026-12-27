@@ -1,4 +1,4 @@
-// Barscope cannot draw an object in a different pane, so the script does not run.
+// This crate cannot draw an object in a different pane, so the script does not run.
 // The argument is on line 5, and its value is at column 59.
 //@version=6
 indicator("Different pane")

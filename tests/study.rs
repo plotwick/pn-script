@@ -4,13 +4,13 @@ mod common;
 
 use std::sync::Arc;
 
-use barscope_core::{
+use common::{NAN, assert_plot, assert_values, daily, errors, run, run_on, script};
+use pinescript::PineEngine;
+use study_core::{
     BarSeries, Color, CompileOptions, CompiledScript, CurveStyle, DrawObject, FontSize, InputDecl,
     InputKind, InputValue, InputValues, Language, LoadedData, ScriptEngine, SeriesRequest,
     TimeFrame,
 };
-use barscope_pine::PineEngine;
-use common::{NAN, assert_plot, assert_values, daily, errors, run, run_on, script};
 
 const CLOSES: [f64; 4] = [14.0, 15.0, 16.0, 17.0];
 

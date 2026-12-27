@@ -10,7 +10,7 @@
 //! - A line with an arrow style is a plain line.
 //! - A label style that the chart does not have is a box with its center at the point.
 
-use barscope_core::{
+use study_core::{
     Cloud, Color, CurveStyle, DrawObject, FontSize, LabelStyle, Pane, Plot, PlotStyle, StudyOutput,
     XCoord, YLoc,
 };

@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use barscope_core::{BarSeries, Diagnostic, DiagnosticCode, LineIndex, Span, TimeFrame};
+use study_core::{BarSeries, Diagnostic, DiagnosticCode, LineIndex, Span, TimeFrame};
 
 use crate::ast::*;
 use crate::builtins::array::ElemType;
@@ -189,7 +189,7 @@ enum Binding {
         origin: Option<Origin>,
         is_param: bool,
     },
-    /// The name belongs to a statement that Barscope cannot run.
+    /// The name belongs to a statement that this crate cannot run.
     Error,
 }
 
@@ -474,7 +474,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Reports a name that Barscope does not know.
+    /// Reports a name that this crate does not know.
     fn unknown(&mut self, what: &str, name: &str, span: Span) -> Typed {
         match unsupported_feature(name) {
             Some(feature) => self.unsupported(&feature, span),
@@ -615,7 +615,7 @@ impl<'a> Checker<'a> {
         let constant = value.constant.filter(|_| is_plain);
         let origin = value.origin.filter(|_| is_plain);
         let slot = self.new_var(ctx, name, value.ty.clone(), constant, origin);
-        // Barscope runs the full script again after each update, so `varip` is the same as `var`.
+        // This crate runs the full script again after each update, so `varip` is the same as `var`.
         let once = mode != DeclMode::Plain;
         let stmt = CStmt::Set {
             slot,
@@ -1582,7 +1582,7 @@ impl<'a> Checker<'a> {
         let Some(ty) = ty else {
             match error {
                 Some((message, span)) => self.semantic(message, span),
-                // The value can have a type that Barscope does not have, for example `table`.
+                // The value can have a type that this crate does not have, for example `table`.
                 None => self.unsupported(&format!("the method '{}'", name.name), name.span),
             }
             return self.failed(span);
@@ -2301,7 +2301,7 @@ fn named_type(name: &str) -> Option<Ty> {
     })
 }
 
-/// True for a name that a declaration can have as its type. This includes the types that Barscope
+/// True for a name that a declaration can have as its type. This includes the types that this crate
 /// cannot use.
 pub(crate) fn is_type_name(name: &str) -> bool {
     named_type(name).is_some()

@@ -7,7 +7,7 @@
 //! - Inside `(` or `[`, a line can have any indentation. This rule is newer than the one that the
 //!   version 6 migration guide had at first, and it applies to version 5 and version 6.
 
-use barscope_core::{Color, Diagnostic, DiagnosticCode, LineIndex, Span};
+use study_core::{Color, Diagnostic, DiagnosticCode, LineIndex, Span};
 
 use crate::token::{Keyword, Op, Token, TokenKind};
 

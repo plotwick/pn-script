@@ -1,6 +1,6 @@
 //! The color classes of a script for the editor.
 
-use barscope_core::{HighlightClass, HighlightSpan, Span};
+use study_core::{HighlightClass, HighlightSpan, Span};
 
 use crate::builtins::{is_namespace, vars};
 use crate::check::is_type_name;

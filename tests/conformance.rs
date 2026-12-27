@@ -5,12 +5,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use barscope_core::{
+use pinescript::{PineEngine, version};
+use serde::Deserialize;
+use study_core::{
     BarSeries, Color, CompileOptions, DataContext, Diagnostic, DrawObject, InputValue, InputValues,
     Pane, ScriptEngine, SeriesRequest, StudyOutput, XCoord, read_bars_csv,
 };
-use barscope_pine::{PineEngine, version};
-use serde::Deserialize;
 
 /// Each of these areas must have `MIN_PER_AREA` scripts or more.
 const REQUIRED_AREAS: [&str; 10] = [

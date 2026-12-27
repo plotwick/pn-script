@@ -1,6 +1,6 @@
 //! `input` and `input.*`, and the map to the inputs of the study.
 
-use barscope_core::{Color, InputDecl, InputKind, InputValue, InputValues, Span};
+use study_core::{Color, InputDecl, InputKind, InputValue, InputValues, Span};
 
 use super::vars::{self, Var};
 use super::{Action, Builtin, Kind, Param, Ret, color};
@@ -22,7 +22,7 @@ pub(crate) enum InputFn {
     Symbol,
 }
 
-/// The parameters that have no effect in Barscope.
+/// The parameters that have no effect in this crate.
 macro_rules! rest {
     () => {
         rest!(;)

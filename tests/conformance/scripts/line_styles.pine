@@ -1,5 +1,5 @@
 // All lines are from bar 0 to bar 5. The setters change the second line and the third line.
-// An arrow is a plain line in Barscope.
+// An arrow is a plain line in this crate.
 //@version=6
 indicator("Line styles", overlay = true)
 if bar_index == 5

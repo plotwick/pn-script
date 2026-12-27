@@ -27,3 +27,10 @@ pub use engine::PineEngine;
 pub use highlight::highlight;
 pub use lexer::{lex, version};
 pub use parser::parse;
+
+/// The shared types, so that a host needs only this dependency.
+pub use study_core;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExample;

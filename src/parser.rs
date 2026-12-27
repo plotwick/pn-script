@@ -3,10 +3,10 @@
 //! The parser never fails. After an error it records one diagnostic, skips to the next line of the
 //! same block, and continues there.
 //!
-//! The parser also reads the syntax of features that Barscope cannot run, for example `type` and
+//! The parser also reads the syntax of features that this crate cannot run, for example `type` and
 //! `import`. Such a script thus gives an `Unsupported` diagnostic and no syntax error.
 
-use barscope_core::{Diagnostic, DiagnosticCode, LineIndex, Span};
+use study_core::{Diagnostic, DiagnosticCode, LineIndex, Span};
 
 use crate::ast::*;
 use crate::lexer::{lex, version};
@@ -19,7 +19,7 @@ const MAX_NESTING: usize = 64;
 /// that walks the tree (also its drop code) recurses.
 const MAX_OPERATORS: usize = 1_000;
 
-/// The versions of Pine Script that Barscope can run.
+/// The versions of Pine Script that this crate can run.
 const VERSIONS: std::ops::RangeInclusive<u32> = 5..=6;
 
 pub(crate) const OBJECT_FIELD: &str = "a field of an object";
@@ -544,7 +544,7 @@ pub(crate) fn is_qualifier(name: &str) -> bool {
     matches!(name, "const" | "input" | "simple" | "series")
 }
 
-/// Types, and statements that Barscope cannot run.
+/// Types, and statements that this crate cannot run.
 impl Parser<'_> {
     /// Reads `[type] name` if `end` is directly after it. If not, the position does not change.
     fn type_and_name(&mut self, end: &TokenKind) -> Option<(Option<TypeRef>, Ident)> {

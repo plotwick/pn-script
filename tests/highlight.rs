@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use barscope_core::HighlightClass::{self, *};
-use barscope_pine::highlight;
+use pinescript::highlight;
+use study_core::HighlightClass::{self, *};
 
 /// The text and the class of each span.
 fn classes(source: &str) -> Vec<(&str, HighlightClass)> {
@@ -229,7 +229,7 @@ fn a_member_of_a_built_in_namespace_is_a_constant() {
         "hline.style_dotted",
         "math.pi",
         "ta.tr",
-        // Barscope cannot run these two.
+        // This crate cannot run these two.
         "strategy.long",
         "position.top_right",
     ];

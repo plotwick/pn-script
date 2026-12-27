@@ -1,4 +1,4 @@
-//! `request.security`. The other functions of the namespace need data that Barscope does not have.
+//! `request.security`. The other functions of the namespace need data that this crate does not have.
 
 use super::{Action, Builtin, Kind, Param, Ret};
 

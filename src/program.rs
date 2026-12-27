@@ -3,7 +3,7 @@
 //! A program has only owned data and references to static tables, so it can go to a different
 //! thread.
 
-use barscope_core::Span;
+use study_core::Span;
 
 use crate::ast::{BinOp, UnOp};
 use crate::builtins::array::ElemType;

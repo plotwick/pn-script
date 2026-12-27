@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use barscope_core::{Color, Span};
+use study_core::{Color, Span};
 
 /// The number of a call in the source. Each written call has its own number, and the calls in the
 /// body of a function have numbers without a gap.
@@ -92,7 +92,7 @@ pub enum Stmt {
     Expr(Expr),
     Break(Span),
     Continue(Span),
-    /// A statement that Barscope can read but not run, for example `type`.
+    /// A statement that this crate can read but not run, for example `type`.
     Unsupported {
         feature: &'static str,
         /// The name that the statement declares.
@@ -229,7 +229,7 @@ pub enum Expr {
         arms: Vec<Arm>,
         span: Span,
     },
-    /// An expression that Barscope can read but not run, for example a field of an
+    /// An expression that this crate can read but not run, for example a field of an
     /// object.
     Unsupported {
         feature: &'static str,

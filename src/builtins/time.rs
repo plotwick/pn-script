@@ -1,12 +1,12 @@
 //! Dates and times. The time zone of the exchange is always New York.
 
-use barscope_core::TimeFrame;
 use chrono::{
     DateTime, Datelike, FixedOffset, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta,
     TimeZone, Timelike,
 };
 use chrono_tz::America::New_York;
 use chrono_tz::Tz;
+use study_core::TimeFrame;
 
 use super::{Args, Builtin, Fault, Kind, Param, Ret};
 use crate::value::{Const, Ty, Value};
@@ -158,7 +158,7 @@ pub fn period(timeframe: TimeFrame, version: u32) -> String {
     }
 }
 
-/// The end of a bar. Barscope has no session data, so a bar of a day, a week, or a month ends at
+/// The end of a bar. This crate has no session data, so a bar of a day, a week, or a month ends at
 /// the end of that calendar period in New York.
 pub fn close_time(time: i64, timeframe: TimeFrame) -> Value {
     let minutes = match timeframe {

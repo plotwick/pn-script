@@ -1,6 +1,6 @@
 //! The entry point: compiles Pine Script source and runs it.
 
-use barscope_core::{
+use study_core::{
     CompileOptions, CompiledScript, DataContext, Diagnostic, InputDecl, InputValues, Language,
     LineIndex, ScriptEngine, SeriesRequest, Severity, StudyOutput,
 };

@@ -2,7 +2,7 @@
 
 use std::cell::OnceCell;
 
-use barscope_core::{Bar, BarSeries, TimeFrame};
+use study_core::{Bar, BarSeries, TimeFrame};
 
 use super::array::{ElemType, Heap};
 use super::{Action, Builtin, Kind, Param, Ret, ta, time};
@@ -99,7 +99,7 @@ const fn var(name: &'static str, ty: Ty, read: fn(Env) -> Value) -> Var {
     }
 }
 
-/// All bars of a run are from the past, and the last one is complete too. Barscope runs the full
+/// All bars of a run are from the past, and the last one is complete too. This crate runs the full
 /// script again after each update, so there is no live bar in the meaning of the user manual.
 static VARS: &[Var] = &[
     source("open", |env| Value::num(env.current().open)),
@@ -297,7 +297,7 @@ pub static FUNCTIONS: &[Builtin] = &[
     cast("line", LINE, Ret::Line),
     cast("label", LABEL, Ret::Label),
     cast("box", BOX, Ret::Box),
-    // Barscope has no alerts for scripts.
+    // This crate has no alerts for scripts.
     Builtin::new(
         "alert",
         &[
@@ -317,7 +317,7 @@ pub static FUNCTIONS: &[Builtin] = &[
         Ret::Void,
         Action::Ignored,
     ),
-    // Barscope keeps the full history of each series, so a limit is not necessary.
+    // This crate keeps the full history of each series, so a limit is not necessary.
     Builtin::new(
         "max_bars_back",
         &[Param::new("var", Kind::Any), Param::new("num", Kind::Num)],

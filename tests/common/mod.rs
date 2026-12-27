@@ -3,11 +3,11 @@
 // Each test file uses only some of the helpers.
 #![allow(dead_code)]
 
-use barscope_core::{
+use pinescript::PineEngine;
+use study_core::{
     Bar, BarSeries, CompileOptions, DataContext, Diagnostic, DiagnosticCode, InputValue,
     InputValues, ScriptEngine, SeriesRequest, StudyOutput, TimeFrame,
 };
-use barscope_pine::PineEngine;
 
 pub const NAN: f64 = f64::NAN;
 

@@ -1,4 +1,4 @@
-// Barscope runs indicators only. The error is at the call on line 3.
+// This crate runs indicators only. The error is at the call on line 3.
 //@version=5
 strategy("Orders")
 plot(close)

@@ -1,4 +1,4 @@
-// The symbol changes from bar to bar, so Barscope cannot load its bars before the run.
+// The symbol changes from bar to bar, so this crate cannot load its bars before the run.
 // The argument is on line 6, and it starts at column 23.
 //@version=5
 indicator("Symbol")

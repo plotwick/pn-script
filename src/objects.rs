@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use barscope_core::{Color, CurveStyle, Extend, FontSize, LabelStyle, YLoc};
+use study_core::{Color, CurveStyle, Extend, FontSize, LabelStyle, YLoc};
 
 use crate::builtins::array::ElemType;
 use crate::value::Value;

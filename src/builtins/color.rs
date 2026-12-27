@@ -1,6 +1,6 @@
 //! `color.*`.
 
-use barscope_core::Color;
+use study_core::Color;
 
 use super::{Builtin, Kind, Param, Ret};
 use crate::value::{Const, Ty, Value};

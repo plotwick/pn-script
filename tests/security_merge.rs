@@ -2,8 +2,8 @@
 //!
 //! A value here is the index of the secondary bar that a chart bar shows.
 
-use barscope_core::{Bar, BarSeries, TimeFrame};
-use barscope_pine::security::{merge, owners};
+use pinescript::security::{merge, owners};
+use study_core::{Bar, BarSeries, TimeFrame};
 
 const HOUR: i64 = 60 * 60 * 1000;
 const DAY: i64 = 24 * HOUR;

@@ -5,10 +5,10 @@
 #
 # `objects` has all lines, labels, and boxes of the output, in order. The suite compares only the
 # fields that an object states. An x value is a bar index, or a time if `x_is_time` is true. A name
-# such as `style = "LabelDown"` is the name of the value in `barscope-core`.
+# such as `style = "LabelDown"` is the name of the value in `study-core`.
 #
 # `series` has the bars for `request.security`. An empty symbol is the symbol of the chart, and
-# `timeframe` has the form of `barscope-core`, for example "1d".
+# `timeframe` has the form of `study-core`, for example "1d".
 
 [[script]]
 path = "scripts/ta_sma_basic.pine"

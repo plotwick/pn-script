@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use barscope_core::{Color, Extend, YLoc};
+use study_core::{Color, Extend, YLoc};
 
 use super::array::ElemType;
 use super::color::{DEFAULT, TRANSPARENT, named};

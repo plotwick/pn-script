@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use barscope_core::{DataContext, DiagnosticCode, InputValues, Span, StudyOutput};
+use study_core::{DataContext, DiagnosticCode, InputValues, Span, StudyOutput};
 
 use crate::ast::{BinOp, UnOp};
 use crate::builtins::array::{Access, ArrayData};

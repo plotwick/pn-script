@@ -1,6 +1,6 @@
 //! Tokens, keywords, and operators.
 
-use barscope_core::{Color, Span};
+use study_core::{Color, Span};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {

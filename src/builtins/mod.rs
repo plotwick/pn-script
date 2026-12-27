@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use barscope_core::DiagnosticCode;
+use study_core::DiagnosticCode;
 
 use crate::objects::ObjectStore;
 use crate::value::{Const, Ty, Value};
@@ -58,7 +58,7 @@ pub(crate) struct Param {
     pub name: &'static str,
     pub kind: Kind,
     pub required: bool,
-    /// True if Barscope knows the parameter but cannot use it.
+    /// True if this crate knows the parameter but cannot use it.
     pub is_unsupported: bool,
 }
 
@@ -81,7 +81,7 @@ impl Param {
         }
     }
 
-    /// An optional parameter that Barscope cannot use. Its argument can only be `false` or `na`.
+    /// An optional parameter that this crate cannot use. Its argument can only be `false` or `na`.
     pub const fn unsupported(name: &'static str, kind: Kind) -> Self {
         Self {
             name,
@@ -218,7 +218,7 @@ pub(crate) enum Action {
     Output(plot::OutputFn),
     /// `request.security`.
     Request,
-    /// A signature that Barscope cannot run. The text names the feature.
+    /// A signature that this crate cannot run. The text names the feature.
     Unsupported(&'static str),
 }
 
@@ -464,12 +464,12 @@ pub(crate) fn constant(name: &str, version: u32) -> Option<(Const, Ty)> {
         .or_else(|| text::constant(name))
 }
 
-/// The namespaces that Barscope does not have at all.
+/// The namespaces that this crate does not have at all.
 const NAMESPACES: &[&str] = &[
     "library", "linefill", "log", "map", "matrix", "polyline", "strategy", "table",
 ];
 
-/// The namespaces that Barscope has only a part of, and single names.
+/// The namespaces that this crate has only a part of, and single names.
 const PARTS: &[&str] = &[
     "array",
     "ask",
@@ -521,14 +521,14 @@ static ALL_NAMESPACES: LazyLock<HashSet<&str>> = LazyLock::new(|| {
     constants.chain(used).chain(others).collect()
 });
 
-/// True for the first part of a built-in name with a dot, also if Barscope has nothing of it.
+/// True for the first part of a built-in name with a dot, also if this crate has nothing of it.
 pub(crate) fn is_namespace(name: &str) -> bool {
     ALL_NAMESPACES.contains(name)
 }
 
 /// The feature that a name belongs to, or `None` if Pine Script has no such name.
 ///
-/// The feature is the namespace if Barscope has nothing of it. If not, it is the full name.
+/// The feature is the namespace if this crate has nothing of it. If not, it is the full name.
 pub(crate) fn unsupported_feature(name: &str) -> Option<String> {
     let namespace = name.split('.').next().unwrap_or(name);
     if NAMESPACES.contains(&namespace) {
