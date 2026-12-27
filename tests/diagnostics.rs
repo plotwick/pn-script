@@ -303,12 +303,9 @@ fn a_strategy_is_not_supported() {
 
 #[test]
 fn the_message_names_the_feature() {
-    let source = script(
-        6,
-        "a = 1\nb = 2\nc = 3\nd = 4\nt = table.new(position.top_right, 1, 1)",
-    );
-    one_error(&source, Unsupported, 7, 5, "table is not supported");
-    unsupported("x = array.new<table>(0)", 15, "table");
+    let source = script(6, "a = 1\nb = 2\nc = 3\nd = 4\nt = table.all");
+    one_error(&source, Unsupported, 7, 5, "table.all is not supported");
+    unsupported("x = array.new<table>(0)", 15, "array of tables");
     unsupported("matrix<float> x = na", 1, "matrix");
     unsupported("map<string, float> x = na", 1, "map");
     unsupported("linefill[] x = na", 1, "linefill");
@@ -330,7 +327,11 @@ fn the_message_names_the_feature() {
     unsupported("x = str.match(\"a\", \"b\")", 5, "str.match");
     unsupported("x = syminfo.currency", 5, "syminfo.currency");
     unsupported("x = time(\"D\")", 5, "time()");
-    unsupported("plotcandle(open, high, low, close)", 1, "plotcandle");
+    unsupported(
+        "plotcandle(open, high, low, close, force_overlay=true)",
+        50,
+        "force_overlay",
+    );
     unsupported("plot(close, force_overlay = true)", 29, "force_overlay");
     unsupported("import a/b/1 as c", 1, "import");
     let source = script(6, "f(x) => x\nf(x, y) => x");
@@ -752,14 +753,14 @@ fn an_object_argument_that_does_not_show_is_not_supported() {
     unsupported(
         "label.new(0, 1, textalign = text.align_left)",
         29,
-        "text.align_left",
+        "textalign",
     );
     let font = "label.new(0, 1, text_font_family = font.family_monospace)";
     unsupported(font, 36, "font.family_monospace");
     unsupported(
         "box.new(0, 1, 2, 3, text_halign = text.align_left)",
         35,
-        "text.align_left",
+        "text_halign",
     );
     unsupported("label.new(chart.point.now(), \"a\")", 11, "chart.point");
     let source = script(6, "x = label.new(0, 1)\nx.set_tooltip(\"a\")");

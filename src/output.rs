@@ -2,8 +2,6 @@
 //!
 //! The chart cannot show some details, so these limits apply:
 //!
-//! - A `fill` has one color on all bars. It is the last color that is not `na`.
-//! - `plot.style_stepline` and its variants are plain lines.
 //! - The character of `plotchar`, and the text and the size of a shape, do not show.
 //! - A histogram always starts at 0. `histbase` has no effect.
 //! - The settings of a plot, for example `linewidth`, come from the last bar.
@@ -41,6 +39,7 @@ impl OutputInfo {
 /// The data of one plot function call.
 #[derive(Debug, Clone)]
 pub(crate) struct Column {
+    pub candles: Vec<Option<study_core::Candle>>,
     /// One value for each bar.
     pub values: Vec<f64>,
     /// One color for each bar, or `None` if the call has no color argument.
@@ -85,6 +84,18 @@ pub(crate) fn study(
     };
     for entry in &entries {
         match entry.info.kind {
+            OutputFn::Candle | OutputFn::Bar => {
+                if !entry.is_hidden() {
+                    let mut bars = entry.column.candles.clone();
+                    let start = entry.first_bar().min(bars.len());
+                    bars[..start].fill(None);
+                    output.candles.push(study_core::CandleSeries {
+                        name: entry.info.name.clone(),
+                        ohlc: entry.info.kind == OutputFn::Bar,
+                        bars,
+                    });
+                }
+            }
             OutputFn::Plot => {
                 let plot = entry.line();
                 // On the price bars, an area down to 0 would hide the full chart.
@@ -101,6 +112,15 @@ pub(crate) fn study(
         }
     }
     output.objects = objects(store);
+    for (_, table) in store.tables.live() {
+        // Only the most recently created table at an anchor is visible.
+        output
+            .tables
+            .retain(|older| older.position != table.position);
+        if table.cells.iter().any(Option::is_some) {
+            output.tables.push(table.clone());
+        }
+    }
     output
 }
 
@@ -297,6 +317,8 @@ impl Entry<'_> {
 
     fn line(&self) -> Plot {
         let style = match self.member("style") {
+            "stepline" | "steplinebr" => PlotStyle::StepLine,
+            "stepline_diamond" => PlotStyle::StepLineDiamond,
             "histogram" | "columns" => PlotStyle::Histogram,
             "circles" | "cross" => PlotStyle::Points,
             _ => PlotStyle::Line,
@@ -367,6 +389,7 @@ impl Entry<'_> {
             upper,
             lower,
             color_above: color,
+            bar_colors: self.column.colors.clone().unwrap_or_default(),
             color_below: color,
             border: false,
         })
@@ -392,6 +415,7 @@ fn area(plot: &Plot) -> Cloud {
         upper: plot.values.clone(),
         lower: plot.values.iter().map(zero).collect(),
         color_above: plot.color,
+        bar_colors: plot.bar_colors.clone(),
         color_below: plot.color,
         border: false,
     }
@@ -437,6 +461,7 @@ mod tests {
             name: function.to_string(),
         };
         let mut column = Column {
+            candles: Vec::new(),
             values: values.to_vec(),
             colors: None,
             settings: vec![None; info.builtin.params.len()],
@@ -466,8 +491,8 @@ mod tests {
         let cases = [
             ("line", PlotStyle::Line),
             ("linebr", PlotStyle::Line),
-            ("stepline", PlotStyle::Line),
-            ("stepline_diamond", PlotStyle::Line),
+            ("stepline", PlotStyle::StepLine),
+            ("stepline_diamond", PlotStyle::StepLineDiamond),
             ("histogram", PlotStyle::Histogram),
             ("columns", PlotStyle::Histogram),
             ("circles", PlotStyle::Points),

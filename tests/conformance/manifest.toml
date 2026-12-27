@@ -563,7 +563,7 @@ pane = "upper"
 "Plot" = "Line"
 "Plot #2" = "Points"
 "Columns" = "Histogram"
-"Step" = "Line"
+"Step" = "StepLine"
 "Level" = "Line"
 
 [[script]]

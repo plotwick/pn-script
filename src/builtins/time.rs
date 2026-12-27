@@ -1,4 +1,4 @@
-//! Dates and times. The time zone of the exchange is always New York.
+//! Dates and times in the exchange zone or a zone chosen by the script.
 //!
 //! Providers do not agree on the time of a daily bar. Midnight in New York and midnight in UTC are
 //! both correct, and `bar_time` gives the same date for them.
@@ -7,7 +7,6 @@ use chrono::{
     DateTime, Datelike, FixedOffset, Months, NaiveDate, NaiveDateTime, NaiveTime, Offset,
     TimeDelta, TimeZone, Timelike,
 };
-use chrono_tz::America::New_York;
 use chrono_tz::Tz;
 use study_core::TimeFrame;
 
@@ -24,24 +23,24 @@ const PARTS: &[Param] = &[
 ];
 
 pub static FUNCTIONS: &[Builtin] = &[
-    Builtin::pure("year", PARTS, Ret::Int, |cx, args| part(cx, args, get_year)),
-    Builtin::pure("month", PARTS, Ret::Int, |cx, args| {
+    Builtin::series("year", PARTS, Ret::Int, |cx, args| part(cx, args, get_year)),
+    Builtin::series("month", PARTS, Ret::Int, |cx, args| {
         part(cx, args, get_month)
     }),
-    Builtin::pure("weekofyear", PARTS, Ret::Int, |cx, args| {
+    Builtin::series("weekofyear", PARTS, Ret::Int, |cx, args| {
         part(cx, args, get_week)
     }),
-    Builtin::pure("dayofmonth", PARTS, Ret::Int, |cx, args| {
+    Builtin::series("dayofmonth", PARTS, Ret::Int, |cx, args| {
         part(cx, args, get_day)
     }),
-    Builtin::pure("dayofweek", PARTS, Ret::Int, |cx, args| {
+    Builtin::series("dayofweek", PARTS, Ret::Int, |cx, args| {
         part(cx, args, get_weekday)
     }),
-    Builtin::pure("hour", PARTS, Ret::Int, |cx, args| part(cx, args, get_hour)),
-    Builtin::pure("minute", PARTS, Ret::Int, |cx, args| {
+    Builtin::series("hour", PARTS, Ret::Int, |cx, args| part(cx, args, get_hour)),
+    Builtin::series("minute", PARTS, Ret::Int, |cx, args| {
         part(cx, args, get_minute)
     }),
-    Builtin::pure("second", PARTS, Ret::Int, |cx, args| {
+    Builtin::series("second", PARTS, Ret::Int, |cx, args| {
         part(cx, args, get_second)
     }),
     Builtin::pure(
@@ -57,7 +56,7 @@ pub static FUNCTIONS: &[Builtin] = &[
                 .ok_or_else(|| format!("'{text}' is not a date that timestamp can read").into())
         },
     ),
-    Builtin::pure(
+    Builtin::series(
         "timestamp",
         &[
             Param::new("year", Kind::Num),
@@ -68,7 +67,7 @@ pub static FUNCTIONS: &[Builtin] = &[
             Param::optional("second", Kind::Num),
         ],
         Ret::Int,
-        |_, args| Ok(from_parts(args, 0, Zone::Named(New_York))),
+        |cx, args| Ok(from_parts(args, 0, Zone::Named(cx.env.market.zone))),
     ),
     Builtin::pure(
         "timestamp",
@@ -137,11 +136,11 @@ pub fn second(env: Env) -> Value {
 ///
 /// A bar of a day or more at midnight in UTC has the UTC date. In New York that time is in the
 /// evening of the day before, and no provider starts a daily bar there.
-fn bar_time(time: i64, timeframe: TimeFrame) -> Option<NaiveDateTime> {
+fn bar_time(time: i64, timeframe: TimeFrame, zone: Tz) -> Option<NaiveDateTime> {
     if is_utc_day(time, timeframe) {
         return Some(DateTime::from_timestamp_millis(time)?.naive_utc());
     }
-    Zone::Named(New_York).local(time)
+    Zone::Named(zone).local(time)
 }
 
 fn is_utc_day(time: i64, timeframe: TimeFrame) -> bool {
@@ -152,14 +151,14 @@ fn is_utc_day(time: i64, timeframe: TimeFrame) -> bool {
 
 /// The number of the calendar day of the current bar.
 pub fn day_number(env: Env) -> f64 {
-    let local = bar_time(env.current().time, env.timeframe());
+    let local = bar_time(env.current().time, env.timeframe(), env.market.zone);
     local.map_or(f64::NAN, |local| f64::from(local.num_days_from_ce()))
 }
 
 /// The number of the calendar day, week, or month that contains a bar. `bars` is the time frame of
 /// the bar. A week starts on Monday. An impossible time gives 0.
-pub fn period_number(time: i64, bars: TimeFrame, period: TimeFrame) -> i64 {
-    bar_time(time, bars).map_or(0, |local| match period {
+pub fn period_number(time: i64, bars: TimeFrame, period: TimeFrame, zone: Tz) -> i64 {
+    bar_time(time, bars, zone).map_or(0, |local| match period {
         TimeFrame::Month => i64::from(local.year()) * 12 + i64::from(local.month0()),
         // Day 1 is a Monday.
         TimeFrame::Week => i64::from((local.num_days_from_ce() - 1).div_euclid(7)),
@@ -187,13 +186,13 @@ pub fn period(timeframe: TimeFrame, version: u32) -> String {
 }
 
 /// The end of a bar. This crate has no session data, so a bar of a day, a week, or a month ends at
-/// the end of that calendar period in New York.
-pub fn close_time(time: i64, timeframe: TimeFrame) -> Value {
+/// the end of that calendar period in the exchange zone.
+pub fn close_time(time: i64, timeframe: TimeFrame, zone: Tz) -> Value {
     let minutes = match timeframe {
         TimeFrame::Min(count) => i64::from(count),
         TimeFrame::Hour(count) => i64::from(count) * 60,
         _ => {
-            let zone = Zone::Named(New_York);
+            let zone = Zone::Named(zone);
             let end = zone.local(time).and_then(|local| match timeframe {
                 TimeFrame::Month => local.checked_add_months(Months::new(1)),
                 TimeFrame::Week => local.checked_add_signed(TimeDelta::days(7)),
@@ -242,7 +241,7 @@ fn get_second(local: NaiveDateTime) -> i64 {
 }
 
 fn of_bar(env: Env, get: Get) -> Value {
-    let local = bar_time(env.current().time, env.timeframe());
+    let local = bar_time(env.current().time, env.timeframe(), env.market.zone);
     local.map_or(Value::Na, |local| Value::Int(get(local)))
 }
 
@@ -257,8 +256,8 @@ fn part(cx: &Cx, args: &Args, get: Get) -> Result {
         let first = series.bars.first();
         let has_utc_days = first.is_some_and(|bar| is_utc_day(bar.time, series.timeframe));
         time.and_then(|time| match has_utc_days {
-            true => bar_time(time, series.timeframe),
-            false => Zone::Named(New_York).local(time),
+            true => bar_time(time, series.timeframe, cx.env.market.zone),
+            false => Zone::Named(cx.env.market.zone).local(time),
         })
     };
     Ok(local.map_or(Value::Na, |local| Value::Int(get(local))))

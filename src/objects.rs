@@ -84,7 +84,7 @@ pub(crate) struct BoxObj {
 }
 
 /// The live objects of one kind, oldest first.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Records<T> {
     /// The ids go up, so a search is fast.
     live: VecDeque<(u32, T)>,
@@ -141,11 +141,12 @@ impl<T: Clone> Records<T> {
 }
 
 /// All objects of one run.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct ObjectStore {
     pub lines: Records<LineObj>,
     pub labels: Records<LabelObj>,
     pub boxes: Records<BoxObj>,
+    pub tables: Records<study_core::Table>,
 }
 
 impl ObjectStore {
@@ -154,6 +155,7 @@ impl ObjectStore {
             lines: Records::new(limits.lines),
             labels: Records::new(limits.labels),
             boxes: Records::new(limits.boxes),
+            tables: Records::new(9),
         }
     }
 

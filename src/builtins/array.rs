@@ -155,6 +155,18 @@ pub(crate) fn text_weight(value: &Value) -> usize {
 }
 
 impl ArrayData {
+    /// Preserve aliases within a single tick while isolating mutable arrays from rollback.
+    pub fn copy_to(&self, heap: &Heap) -> Result<ArrayRef> {
+        heap.grow(self.weight, "arrays")?;
+        Ok(Rc::new(RefCell::new(Self {
+            elem: self.elem,
+            items: self.items.clone(),
+            access: self.access,
+            heap: heap.clone(),
+            weight: self.weight,
+        })))
+    }
+
     pub fn new(heap: &Heap, elem: ElemType, access: Access, items: Vec<Value>) -> Result<ArrayRef> {
         let mut data = Self {
             elem,

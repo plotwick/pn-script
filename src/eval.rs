@@ -3,6 +3,9 @@
 //! An `Instance` has all data of one run, so more than one can exist at the same time. A script with
 //! `request.security` runs one time on each series that it needs, and then on the chart.
 
+mod live;
+pub(crate) use live::Cache;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -43,8 +46,9 @@ pub(crate) struct EvalError {
 type EvalResult<T> = Result<T, Box<EvalError>>;
 
 /// One variable during a run.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Slot {
+    intrabar: bool,
     current: Option<Value>,
     /// The last value of each bar on which the variable got a value. `None` if no `[]` reads the
     /// variable.
@@ -55,6 +59,7 @@ impl Slot {
     fn new(info: &SlotInfo) -> Self {
         Self {
             current: None,
+            intrabar: info.intrabar,
             history: info.has_history.then(Vec::new),
         }
     }
@@ -107,7 +112,7 @@ fn kept_weight(before: Option<&Value>, value: &Value) -> usize {
 
 /// The variables of a function call, and the state of the calls in it. Each written call has its
 /// own frame, and the frame stays from bar to bar.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Frame {
     slots: Vec<Slot>,
     /// One for each call in the body.
@@ -123,7 +128,7 @@ impl Frame {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 enum Child {
     /// The call did not run yet.
     #[default]
@@ -181,18 +186,44 @@ pub(crate) struct Instance<'a> {
     stack_base: usize,
 }
 
+pub(crate) fn zone(
+    data: &dyn DataContext,
+    series: &study_core::BarSeries,
+) -> Result<chrono_tz::Tz, EvalError> {
+    let zone = data.exchange_zone(series);
+    zone.parse().map_err(|_| EvalError {
+        code: DiagnosticCode::Runtime,
+        message: format!("unknown exchange time zone '{zone}'"),
+        span: Span::new(0, 0),
+    })
+}
+
 /// Runs a program on the bars of the chart.
 pub(crate) fn run(
     program: &Program,
     data: &dyn DataContext,
     inputs: &InputValues,
 ) -> Result<StudyOutput, EvalError> {
+    evaluate(program, data, inputs, None)
+}
+
+pub(crate) fn evaluate(
+    program: &Program,
+    data: &dyn DataContext,
+    inputs: &InputValues,
+    cache: Option<&mut Cache>,
+) -> Result<StudyOutput, EvalError> {
     let Plan { groups, sources } = Plan::new(program, data, inputs)?;
     let (mut records, mut steps) = (Records::new(), 0);
     // The strings in the records of all runs.
     let texts = Heap::default();
     for group in &groups {
-        let market = Market::new(group.series, data.tick_size(), program.version);
+        let mut market = Market::new(
+            group.series,
+            data.series_tick_size(group.series),
+            program.version,
+        );
+        market.zone = zone(data, group.series)?;
         let roles = &group.roles;
         let mode = Mode::Secondary { roles, records };
         let mut instance = Instance::new(program, &market, inputs, mode, steps)?;
@@ -202,10 +233,18 @@ pub(crate) fn run(
         steps = instance.steps;
         records = instance.mode.into_records();
     }
-    let market = Market::new(data.primary(), data.tick_size(), program.version);
+    let mut market = Market::new(data.primary(), data.tick_size(), program.version);
+    market.zone = zone(data, data.primary())?;
+    market.live = data.live_bar();
     let mode = Mode::Primary { records, sources };
     let mut instance = Instance::new(program, &market, inputs, mode, steps)?;
-    instance.run_all()?;
+    if let (Some(cache), Some(tick)) = (cache, market.live)
+        && !market.series.bars.is_empty()
+    {
+        cache.update(&mut instance, tick, inputs)?;
+    } else {
+        instance.run_all()?;
+    }
     let Instance {
         columns, objects, ..
     } = instance;
@@ -253,6 +292,7 @@ impl<'a> Instance<'a> {
         }
         let bars = market.series.bars.len();
         let columns = program.outputs.iter().map(|_| Column {
+            candles: Vec::new(),
             values: vec![f64::NAN; bars],
             colors: None,
             settings: Vec::new(),
@@ -281,6 +321,10 @@ impl<'a> Instance<'a> {
     }
 
     fn run_all(&mut self) -> Result<(), EvalError> {
+        self.run_bars(0..self.market.series.bars.len())
+    }
+
+    fn run_bars(&mut self, bars: std::ops::Range<usize>) -> Result<(), EvalError> {
         let mut root = std::mem::take(&mut self.root);
         let mut body = &self.program.body[..];
         if let Mode::Secondary { .. } = self.mode {
@@ -290,11 +334,12 @@ impl<'a> Instance<'a> {
             let last = body.iter().rposition(has_request);
             body = &body[..last.map_or(0, |last| last + 1)];
         }
-        for bar in 0..self.market.series.bars.len() {
+        for bar in bars {
             self.bar = bar;
             self.iterations = 0;
             self.block(&mut root, body).map_err(|error| *error)?;
         }
+        self.root = root;
         Ok(())
     }
 
@@ -1038,13 +1083,34 @@ impl<'a> Instance<'a> {
         let kind = self.program.outputs[index as usize].kind;
         let color = self.colors[index as usize].and_then(|color| values[color].as_ref());
         let column = &mut self.columns[index as usize];
-        if let Some(color) = color {
+        if let Some(color) = color
+            && !matches!(kind, OutputFn::Bar | OutputFn::Candle)
+        {
             let bars = column.values.len();
             let colors = column.colors.get_or_insert_with(|| vec![None; bars]);
             colors[self.bar] = color.as_color();
         }
         let first = values[0].as_ref();
         Ok(match kind {
+            OutputFn::Candle | OutputFn::Bar => {
+                let info = &self.program.outputs[index as usize];
+                let component = |name| {
+                    let arg = info.param(name).and_then(|i| values[i].as_ref());
+                    arg.map_or(Some(crate::builtins::color::DEFAULT), Value::as_color)
+                };
+                let prices =
+                    std::array::from_fn(|i| values[i].as_ref().map_or(f64::NAN, Value::as_f64));
+                let body = component("color");
+                let (wick, border) = if kind == OutputFn::Bar {
+                    (body, body)
+                } else {
+                    (component("wickcolor"), component("bordercolor"))
+                };
+                column.candles.resize(column.values.len(), None);
+                column.candles[self.bar] = study_core::Candle::new(prices, body, wick, border);
+                column.settings = values;
+                Value::Na
+            }
             OutputFn::Plot | OutputFn::Shape | OutputFn::Char | OutputFn::Hline => {
                 column.values[self.bar] = first.map_or(f64::NAN, Value::as_f64);
                 column.settings = values;

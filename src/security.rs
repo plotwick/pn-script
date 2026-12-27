@@ -35,6 +35,14 @@ pub struct Owner {
 /// the current value, as a live bar has on TradingView. A chart bar after the end of its secondary
 /// bar has a complete one too: the other symbol then has no newer bar.
 pub fn owners(chart: &BarSeries, secondary: &BarSeries) -> Vec<Option<Owner>> {
+    owners_in_zone(chart, secondary, chrono_tz::America::New_York)
+}
+
+fn owners_in_zone(
+    chart: &BarSeries,
+    secondary: &BarSeries,
+    zone: chrono_tz::Tz,
+) -> Vec<Option<Owner>> {
     let timeframe = secondary.timeframe;
     let is_intraday = matches!(timeframe, TimeFrame::Min(_) | TimeFrame::Hour(_));
     let length = if is_intraday {
@@ -46,7 +54,7 @@ pub fn owners(chart: &BarSeries, secondary: &BarSeries) -> Vec<Option<Owner>> {
         if is_intraday {
             time
         } else {
-            period_number(time, bars, timeframe)
+            period_number(time, bars, timeframe, zone)
         }
     };
     let starts = secondary.bars.iter();
@@ -226,7 +234,11 @@ impl<'a> Plan<'a> {
                 Some(index) => index,
                 None => {
                     let series = find_series(site, &request, &key, data)?;
-                    owners_of.push(owners(chart, series));
+                    owners_of.push(owners_in_zone(
+                        chart,
+                        series,
+                        crate::eval::zone(data, series)?,
+                    ));
                     plan.groups.push(Group {
                         series,
                         roles: vec![Role::Other; program.requests.len()],

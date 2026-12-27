@@ -13,6 +13,8 @@ pub(crate) struct Market<'a> {
     pub series: &'a BarSeries,
     pub tick_size: f64,
     pub version: u32,
+    pub zone: chrono_tz::Tz,
+    pub live: Option<study_core::LiveBar>,
     /// The memory of the arrays.
     pub heap: Heap,
     /// The columns of `ta.obv` and `ta.vwap`. The first use calculates them.
@@ -26,6 +28,8 @@ impl<'a> Market<'a> {
             series,
             tick_size,
             version,
+            zone: chrono_tz::America::New_York,
+            live: None,
             heap: Heap::default(),
             obv: OnceCell::new(),
             vwap: OnceCell::new(),
@@ -66,6 +70,10 @@ impl<'a> Env<'a> {
         time::day_number(self)
     }
 
+    fn live(self) -> Option<study_core::LiveBar> {
+        self.market.live.filter(|_| self.bar == self.last())
+    }
+
     fn last(self) -> usize {
         self.market.series.bars.len() - 1
     }
@@ -99,8 +107,8 @@ const fn var(name: &'static str, ty: Ty, read: fn(Env) -> Value) -> Var {
     }
 }
 
-/// All bars of a run are from the past, and the last one is complete too. This crate runs the full
-/// script again after each update, so there is no live bar in the meaning of the user manual.
+/// A batch treats every bar as historical. A live update also supplies the state
+/// of the newest bar.
 static VARS: &[Var] = &[
     source("open", |env| Value::num(env.current().open)),
     source("high", |env| Value::num(env.current().high)),
@@ -125,7 +133,7 @@ static VARS: &[Var] = &[
     }),
     var("time", Ty::Int, |env| Value::Int(env.current().time)),
     var("time_close", Ty::Int, |env| {
-        time::close_time(env.current().time, env.timeframe())
+        time::close_time(env.current().time, env.timeframe(), env.market.zone)
     }),
     var("bar_index", Ty::Int, |env| Value::Int(env.bar as i64)),
     var("last_bar_index", Ty::Int, |env| {
@@ -149,12 +157,20 @@ static VARS: &[Var] = &[
         Value::Bool(env.bar == env.last())
     }),
     var("barstate.islastconfirmedhistory", Ty::Bool, |env| {
-        Value::Bool(env.bar == env.last())
+        Value::Bool(env.bar + usize::from(env.market.live.is_some()) == env.last())
     }),
-    var("barstate.ishistory", Ty::Bool, |_| Value::Bool(true)),
-    var("barstate.isrealtime", Ty::Bool, |_| Value::Bool(false)),
-    var("barstate.isnew", Ty::Bool, |_| Value::Bool(true)),
-    var("barstate.isconfirmed", Ty::Bool, |_| Value::Bool(true)),
+    var("barstate.ishistory", Ty::Bool, |env| {
+        Value::Bool(env.live().is_none())
+    }),
+    var("barstate.isrealtime", Ty::Bool, |env| {
+        Value::Bool(env.live().is_some())
+    }),
+    var("barstate.isnew", Ty::Bool, |env| {
+        Value::Bool(env.live().is_none_or(|b| b.first))
+    }),
+    var("barstate.isconfirmed", Ty::Bool, |env| {
+        Value::Bool(env.live().is_none_or(|b| b.confirmed))
+    }),
     var("syminfo.ticker", Ty::Str, |env| {
         Value::str(&env.market.series.symbol)
     }),
@@ -164,8 +180,8 @@ static VARS: &[Var] = &[
     var("syminfo.mintick", Ty::Float, |env| {
         Value::num(env.tick_size())
     }),
-    var("syminfo.timezone", Ty::Str, |_| {
-        Value::str("America/New_York")
+    var("syminfo.timezone", Ty::Str, |env| {
+        Value::str(env.market.zone.name())
     }),
     var("timeframe.period", Ty::Str, |env| {
         Value::str(&time::period(env.timeframe(), env.version()))

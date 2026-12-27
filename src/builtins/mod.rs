@@ -11,6 +11,7 @@ pub(crate) mod objects;
 pub(crate) mod plot;
 pub(crate) mod request;
 pub(crate) mod ta;
+mod table;
 pub(crate) mod text;
 pub(crate) mod time;
 pub(crate) mod vars;
@@ -39,6 +40,7 @@ pub(crate) enum Kind {
     Member(&'static str),
     Plot,
     Hline,
+    Table,
     /// A list in brackets, for example `["a", "b"]`.
     Options,
     Array(Items),
@@ -123,6 +125,7 @@ pub(crate) enum Ret {
     Line,
     Label,
     Box,
+    Table,
 }
 
 impl Ret {
@@ -166,6 +169,7 @@ impl Ret {
             Self::Line => Ty::Line,
             Self::Label => Ty::Label,
             Self::Box => Ty::Box,
+            Self::Table => Ty::Table,
         }
     }
 }
@@ -334,12 +338,20 @@ impl Args<'_> {
 struct Track<T>(Vec<(usize, T)>);
 
 /// The state of one call site. A function takes its tracks in the same order at each call.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct State {
     nums: Vec<Track<f64>>,
     values: Vec<Track<Value>>,
     next_num: usize,
     next_value: usize,
+}
+
+impl State {
+    pub fn kept_values(&mut self) -> impl Iterator<Item = &mut Value> {
+        self.values
+            .iter_mut()
+            .flat_map(|track| track.0.iter_mut().map(|(_, v)| v))
+    }
 }
 
 /// The index of a track of numbers.
@@ -462,6 +474,7 @@ static FUNCTIONS: LazyLock<HashMap<&str, Vec<&Builtin>>> = LazyLock::new(|| {
         plot::FUNCTIONS,
         request::FUNCTIONS,
         ta::FUNCTIONS,
+        table::FUNCTIONS,
         text::FUNCTIONS,
         time::FUNCTIONS,
         vars::FUNCTIONS,
@@ -489,7 +502,7 @@ pub(crate) fn constant(name: &str, version: u32) -> Option<(Const, Ty)> {
 
 /// The namespaces that this crate does not have at all.
 const NAMESPACES: &[&str] = &[
-    "library", "linefill", "log", "map", "matrix", "polyline", "strategy", "table",
+    "library", "linefill", "log", "map", "matrix", "polyline", "strategy",
 ];
 
 /// The namespaces that this crate has only a part of, and single names.
@@ -513,8 +526,7 @@ const PARTS: &[&str] = &[
     "math",
     "order",
     "plotarrow",
-    "plotbar",
-    "plotcandle",
+    "table",
     "position",
     "request",
     "session",

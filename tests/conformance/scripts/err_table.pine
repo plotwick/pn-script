@@ -1,5 +1,5 @@
-// This crate has no tables. The error is at the call on line 4, after `t = `.
+// A collection of table handles is not supported.
 //@version=6
 indicator("Table")
-t = table.new(position.top_right, 1, 1)
+t = table.all
 plot(close)

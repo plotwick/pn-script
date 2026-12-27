@@ -1,5 +1,6 @@
 //! The entry point: compiles Pine Script source and runs it.
 
+use std::sync::Arc;
 use study_core::{
     CompileOptions, CompiledScript, DataContext, Diagnostic, InputDecl, InputValues, Language,
     LineIndex, ScriptEngine, SeriesRequest, Severity, StudyOutput,
@@ -32,22 +33,63 @@ impl ScriptEngine for PineEngine {
         let program = check(&script, source, opts.name)?;
         Ok(Box::new(CompiledPine {
             inputs: program.inputs.iter().map(|i| i.decl.clone()).collect(),
-            program,
-            source: source.to_string(),
-            lines: LineIndex::new(source),
+            program: Arc::new(program),
+            source: source.into(),
+            lines: Arc::new(LineIndex::new(source)),
         }))
     }
 }
 
 /// A compiled script. It keeps the source, because the errors of a run have a line and a column.
+#[derive(Clone)]
 struct CompiledPine {
-    program: Program,
+    program: Arc<Program>,
     inputs: Vec<InputDecl>,
-    source: String,
-    lines: LineIndex,
+    source: Arc<str>,
+    lines: Arc<LineIndex>,
+}
+
+struct Stream {
+    script: CompiledPine,
+    cache: crate::eval::Cache,
+}
+
+impl study_core::LiveScript for Stream {
+    fn update(
+        &mut self,
+        data: &dyn DataContext,
+        inputs: &InputValues,
+    ) -> Result<StudyOutput, Vec<Diagnostic>> {
+        if data.live_bar().is_none() || data.primary().bars.is_empty() {
+            self.cache = Default::default();
+            return self.script.run(data, inputs);
+        }
+        crate::eval::evaluate(&self.script.program, data, inputs, Some(&mut self.cache)).map_err(
+            |e| {
+                vec![Diagnostic::error(
+                    e.code,
+                    e.message,
+                    e.span,
+                    &self.script.source,
+                    &self.script.lines,
+                )]
+            },
+        )
+    }
 }
 
 impl CompiledScript for CompiledPine {
+    fn start_live(&self) -> Option<Box<dyn study_core::LiveScript>> {
+        Some(Box::new(Stream {
+            script: self.clone(),
+            cache: Default::default(),
+        }))
+    }
+
+    fn warnings(&self) -> &[Diagnostic] {
+        &self.program.warnings
+    }
+
     fn inputs(&self) -> &[InputDecl] {
         &self.inputs
     }

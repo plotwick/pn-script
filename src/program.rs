@@ -16,6 +16,7 @@ use crate::value::{Const, Ty};
 
 #[derive(Debug)]
 pub(crate) struct Program {
+    pub warnings: Vec<study_core::Diagnostic>,
     pub version: u32,
     pub header: Header,
     pub consts: Vec<Const>,
@@ -36,6 +37,7 @@ pub(crate) struct Program {
 pub(crate) struct SlotInfo {
     /// True if some `[]` reads the variable. Only such a variable keeps its old values.
     pub has_history: bool,
+    pub intrabar: bool,
 }
 
 /// A user function for one list of argument types.

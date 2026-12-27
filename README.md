@@ -50,6 +50,14 @@ The crate `pn_script::study_core` has the shared types. An unsupported feature g
 
 The time of a daily, weekly, or monthly bar can be midnight in New York or midnight in UTC.
 
+## Live charts
+
+For a historical batch call `run`. For live updates keep one runner from `script.start_live()` per chart. Pass a `LoadedData` with the full current series and `with_live_bar(Some(LiveBar { sequence, first, confirmed }))` to `update`. Increase the sequence for every new update. Mark the first update of each candle and its closing update. The price at an open candle can change.
+
+The runner restores ordinary variables and drawings from the previous close. It keeps `varip` values across ticks. A new input set, new history or a changed symbol can require a fresh evaluation. Scripts that request other series recompute the prefix because their remote bars can change. A historical reload cannot recreate earlier intrabar ticks.
+
+Read `script.warnings()` after compilation. The engine reports alert calls there. It never delivers notifications. The output includes custom candles, OHLC bars, step lines, per-bar fill colors and basic fixed-position tables.
+
 ## Development
 
 ```bash

@@ -57,6 +57,7 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
         source,
         lines: LineIndex::new(source),
         errors: Vec::new(),
+        warnings: Vec::new(),
         market: Market::new(&series, 0.01, script.version),
         reassigned,
         names: HashMap::new(),
@@ -94,7 +95,10 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
         checker.errors.sort_by_key(|error| error.span.start);
         return Err(checker.errors);
     }
+    checker.warnings.sort_by_key(|w| w.span.start);
+    checker.warnings.dedup_by_key(|w| w.span);
     Ok(Program {
+        warnings: checker.warnings,
         version: script.version,
         header: checker.header.unwrap_or_default(),
         consts: checker.consts,
@@ -256,6 +260,7 @@ struct Checker<'a> {
     source: &'a str,
     lines: LineIndex,
     errors: Vec<Diagnostic>,
+    warnings: Vec<Diagnostic>,
     /// A market with no bars, for functions that depend only on their arguments.
     market: Market<'a>,
     reassigned: HashSet<&'a str>,
@@ -500,6 +505,10 @@ impl<'a> Checker<'a> {
     }
 
     fn elem(&mut self, ty: &Ty, span: Span) -> Option<ElemType> {
+        if *ty == Ty::Table {
+            self.unsupported("array of tables", span);
+            return None;
+        }
         let elem = ElemType::of(ty);
         if elem.is_none() {
             let message = format!("an item of an array cannot be {}", ty.with_article());
@@ -657,7 +666,22 @@ impl<'a> Checker<'a> {
         let constant = value.constant.filter(|_| is_plain);
         let origin = value.origin.filter(|_| is_plain);
         let slot = self.new_var(ctx, name, value.ty.clone(), constant, origin);
-        // This crate runs the full script again after each update, so `varip` is the same as `var`.
+        if mode == DeclMode::Varip {
+            if matches!(
+                value.ty,
+                Ty::Line
+                    | Ty::Label
+                    | Ty::Box
+                    | Ty::Table
+                    | Ty::Array(ElemType::Line | ElemType::Label | ElemType::Box)
+            ) {
+                self.unsupported("drawing handles in varip", name.span);
+            }
+            match slot {
+                SlotRef::Global(i) => self.globals[i as usize].intrabar = true,
+                SlotRef::Local(i) => ctx.slots[i as usize].intrabar = true,
+            }
+        }
         let once = mode != DeclMode::Plain;
         let stmt = CStmt::Set {
             slot,
@@ -1576,7 +1600,7 @@ impl<'a> Checker<'a> {
         let recv = &all[0].value;
         let family = match &recv.ty {
             Ty::Array(_) => "array",
-            Ty::Line | Ty::Label | Ty::Box => recv.ty.name(),
+            Ty::Line | Ty::Label | Ty::Box | Ty::Table => recv.ty.name(),
             Ty::Unknown | Ty::Na => return self.open_method_call(ctx, name, all, site, span),
             other => {
                 let message = format!("{} has no methods", other.with_article());
@@ -1894,6 +1918,7 @@ impl<'a> Checker<'a> {
             Kind::Member(family) => *ty == Ty::Member(family),
             Kind::Plot => *ty == Ty::Plot,
             Kind::Hline => *ty == Ty::Hline,
+            Kind::Table => *ty == Ty::Table,
             Kind::Options => matches!(ty, Ty::Tuple(_)),
             Kind::Array(items) => matches!(ty, Ty::Array(elem) if items.accepts(*elem)),
             Kind::Elem(elem) => elem.accepts(ty),
@@ -1933,7 +1958,17 @@ impl<'a> Checker<'a> {
             }
         }
         match builtin.action {
-            Action::Ignored => self.constant(Const::Na, Ty::Void, span),
+            Action::Ignored => {
+                if matches!(name, "alert" | "alertcondition") {
+                    self.warnings.push(Diagnostic::unsupported_warning(
+                        name,
+                        span,
+                        self.source,
+                        &self.lines,
+                    ));
+                }
+                self.constant(Const::Na, Ty::Void, span)
+            }
             Action::Unsupported(feature) => {
                 self.unsupported(feature, span);
                 self.failed(span)
@@ -2219,7 +2254,12 @@ impl<'a> Checker<'a> {
             Ty::Tuple(items) => items.as_slice(),
             ty => std::slice::from_ref(ty),
         };
-        let is_reference = |ty: &Ty| matches!(ty, Ty::Array(_) | Ty::Line | Ty::Label | Ty::Box);
+        let is_reference = |ty: &Ty| {
+            matches!(
+                ty,
+                Ty::Array(_) | Ty::Line | Ty::Label | Ty::Box | Ty::Table
+            )
+        };
         if let Some(ty) = types.iter().find(|ty| is_reference(ty)) {
             let feature = format!("{} in request.security", ty.with_article());
             self.unsupported(&feature, value.expr.span);
@@ -2289,6 +2329,8 @@ impl<'a> Checker<'a> {
         let title = match self.const_arg(builtin, &args, "title") {
             Some(Const::Str(title)) if !title.is_empty() => title.to_string(),
             _ => match kind {
+                OutputFn::Candle => "Candles",
+                OutputFn::Bar => "Bars",
                 OutputFn::Plot => "Plot",
                 OutputFn::Shape => "Shapes",
                 OutputFn::Char => "Chars",
@@ -2378,6 +2420,7 @@ fn named_type(name: &str) -> Option<Ty> {
         "line" => Ty::Line,
         "label" => Ty::Label,
         "box" => Ty::Box,
+        "table" => Ty::Table,
         _ => return None,
     })
 }
@@ -2442,6 +2485,7 @@ fn kind_name(kind: Kind) -> String {
         Kind::Array(items) => items.name().to_string(),
         Kind::Elem(elem) => elem.ty().with_article(),
         Kind::Item => "an item of the array".to_string(),
+        Kind::Table => "a table".to_string(),
         Kind::Size => "a constant of size".to_string(),
         Kind::Requested => "a value or a tuple".to_string(),
     }

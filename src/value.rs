@@ -33,6 +33,7 @@ pub(crate) enum Value {
     Line(u32),
     Label(u32),
     Box(u32),
+    Table(u32),
 }
 
 /// A value of a compiled script. It has no `Rc`, so that a script can go to a different thread.
@@ -74,7 +75,8 @@ impl Const {
             | Value::Array(_)
             | Value::Line(_)
             | Value::Label(_)
-            | Value::Box(_) => return None,
+            | Value::Box(_)
+            | Value::Table(_) => return None,
         })
     }
 }
@@ -149,6 +151,7 @@ impl Value {
             Self::Line(_) => Ty::Line,
             Self::Label(_) => Ty::Label,
             Self::Box(_) => Ty::Box,
+            Self::Table(_) => Ty::Table,
         }
     }
 
@@ -221,6 +224,7 @@ pub(crate) enum Ty {
     Line,
     Label,
     Box,
+    Table,
 }
 
 impl Ty {
@@ -267,6 +271,7 @@ impl Ty {
             Self::Line => "line",
             Self::Label => "label",
             Self::Box => "box",
+            Self::Table => "table",
         }
     }
 
@@ -378,6 +383,7 @@ pub(crate) fn compare(op: BinOp, a: &Value, b: &Value) -> Option<bool> {
         (Value::Array(a), Value::Array(b)) => return equality(Rc::ptr_eq(a, b)),
         (Value::Line(a), Value::Line(b))
         | (Value::Label(a), Value::Label(b))
+        | (Value::Table(a), Value::Table(b))
         | (Value::Box(a), Value::Box(b)) => return equality(a == b),
         // Version 5 changes a number into a bool here.
         (Value::Bool(a), b @ (Value::Int(_) | Value::Float(_)))
