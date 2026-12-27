@@ -1,9 +1,9 @@
 //! Tests for the lexer and the parser on short snippets.
 
-use pinescript::ast::{Arg, BinOp, Block, DeclMode, Expr, Ident, Lit, Stmt, TypeRef, UnOp};
-use pinescript::token::TokenKind::{self, *};
-use pinescript::token::{self, Keyword};
-use pinescript::{lex, parse, version};
+use pn_script::ast::{Arg, BinOp, Block, DeclMode, Expr, Ident, Lit, Stmt, TypeRef, UnOp};
+use pn_script::token::TokenKind::{self, *};
+use pn_script::token::{self, Keyword};
+use pn_script::{lex, parse, version};
 
 /// The token kinds of a source with no error.
 #[track_caller]

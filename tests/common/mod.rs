@@ -3,7 +3,7 @@
 // Each test file uses only some of the helpers.
 #![allow(dead_code)]
 
-use pinescript::PineEngine;
+use pn_script::PineEngine;
 use study_core::{
     Bar, BarSeries, CompileOptions, DataContext, Diagnostic, DiagnosticCode, InputValue,
     InputValues, ScriptEngine, SeriesRequest, StudyOutput, TimeFrame,

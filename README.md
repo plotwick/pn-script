@@ -1,4 +1,4 @@
-# pinescript
+# pn-script
 
 A Pine Script lexer, parser, and evaluator in Rust. It runs indicators of version 5 and version 6 on bars that you supply.
 
@@ -10,7 +10,7 @@ Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-pinescript = { git = "https://github.com/plotwick/pinescript" }
+pn-script = { git = "https://github.com/plotwick/pn-script" }
 ```
 
 Compile a script, and run it on your bars:
@@ -18,10 +18,10 @@ Compile a script, and run it on your bars:
 ```rust
 use std::sync::Arc;
 
-use pinescript::study_core::{
+use pn_script::study_core::{
     Bar, BarSeries, CompileOptions, InputValues, LoadedData, ScriptEngine, TimeFrame,
 };
-use pinescript::PineEngine;
+use pn_script::PineEngine;
 
 let bar = |day: i64, close: f64| Bar {
     time: day * 86_400_000,
@@ -46,7 +46,7 @@ let output = script.run(&data, &InputValues::default()).unwrap();
 assert_eq!(output.plots[0].values[1..], [1.5, 2.5]);
 ```
 
-The crate `pinescript::study_core` has the shared types. An unsupported feature gives an `Unsupported` diagnostic with a line and a column.
+The crate `pn_script::study_core` has the shared types. An unsupported feature gives an `Unsupported` diagnostic with a line and a column.
 
 The time of a daily, weekly, or monthly bar can be midnight in New York or midnight in UTC.
 

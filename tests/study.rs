@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 
 use common::{NAN, assert_plot, assert_values, daily, errors, run, run_on, script};
-use pinescript::PineEngine;
+use pn_script::PineEngine;
 use study_core::{
     BarSeries, Color, CompileOptions, CompiledScript, CurveStyle, DrawObject, FontSize, InputDecl,
     InputKind, InputValue, InputValues, Language, LoadedData, ScriptEngine, SeriesRequest,

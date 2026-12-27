@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use pinescript::highlight;
+use pn_script::highlight;
 use study_core::HighlightClass::{self, *};
 
 /// The text and the class of each span.

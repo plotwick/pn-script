@@ -1,4 +1,4 @@
-# pinescript
+# pn-script
 
 A Pine Script v5 and v6 lexer, parser, and evaluator. The shared types come from `study-core`. See [README.md](README.md) for an example.
 

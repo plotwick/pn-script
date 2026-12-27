@@ -1,11 +1,12 @@
 [package]
-name = "pinescript"
+name = "pn-script"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
-description = "A Pine Script v5 and v6 lexer, parser, and evaluator"
-repository = "https://github.com/plotwick/pinescript"
+description = "Independent lexer, parser, and evaluator for TradingView Pine Script v5 and v6 indicators"
+keywords = ["pinescript", "pine-script", "tradingview", "indicators", "interpreter"]
+repository = "https://github.com/plotwick/pn-script"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
@@ -17,5 +18,5 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 
 # The tests run many scripts, so the evaluator is optimized in a dev build too.
-[profile.dev.package.pinescript]
+[profile.dev.package.pn-script]
 opt-level = 2

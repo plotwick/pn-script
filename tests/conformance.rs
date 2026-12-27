@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use pinescript::{PineEngine, version};
+use pn_script::{PineEngine, version};
 use serde::Deserialize;
 use study_core::{
     BarSeries, Color, CompileOptions, DataContext, Diagnostic, DrawObject, InputValue, InputValues,
