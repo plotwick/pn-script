@@ -30,6 +30,7 @@ let bar = |day: i64, close: f64| Bar {
     low: close,
     close,
     volume: 100.0,
+    vwap: None,
 };
 let series = BarSeries {
     symbol: "TEST".to_string(),

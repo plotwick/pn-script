@@ -19,6 +19,7 @@ fn series(timeframe: TimeFrame, times: &[i64]) -> BarSeries {
         low: 1.0,
         close: 1.0,
         volume: 1.0,
+        vwap: None,
     });
     BarSeries {
         symbol: "TEST".to_string(),

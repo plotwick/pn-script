@@ -41,6 +41,7 @@ pub fn daily(closes: &[f64]) -> Data {
         low: close,
         close,
         volume: 100.0,
+        vwap: None,
     });
     Data(BarSeries {
         symbol: "TEST".to_string(),
