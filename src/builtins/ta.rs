@@ -193,14 +193,14 @@ pub static FUNCTIONS: &[Builtin] = &[
     Builtin::series("ta.change", CHANGE, Ret::First, |cx, args| {
         let (source, length) = (args.value(0), change_length(args)?);
         if let Value::Int(now) = source {
-            let before = cx.value_back(Some(source), length);
+            let before = cx.value_back(Some(source), length)?;
             return Ok(match before {
                 Some((_, Value::Int(before))) => Value::Int(now.wrapping_sub(before)),
                 Some((_, before)) => Value::num(now as f64 - before.as_f64()),
                 None => Value::Na,
             });
         }
-        let before = cx.value_back(Some(source.clone()), length);
+        let before = cx.value_back(Some(source.clone()), length)?;
         let before = before.map_or(f64::NAN, |(_, before)| before.as_f64());
         Ok(Value::num(source.as_f64() - before))
     }),
@@ -213,7 +213,7 @@ pub static FUNCTIONS: &[Builtin] = &[
         Ret::Bool,
         |cx, args| {
             let (source, length) = (args.value(0), change_length(args)?);
-            let before = cx.value_back(Some(source.clone()), length);
+            let before = cx.value_back(Some(source.clone()), length)?;
             let before = before.map_or(Value::Na, |(_, before)| before);
             Ok(match (source, before) {
                 (Value::Bool(now), Value::Bool(before)) => Value::Bool(now != before),
@@ -261,7 +261,7 @@ pub static FUNCTIONS: &[Builtin] = &[
         |cx, args| {
             let occurrence = args.count(2, "occurrence", 0)?;
             let source = args.cond(0).then(|| args.value(1));
-            let found = cx.value_back(source, occurrence);
+            let found = cx.value_back(source, occurrence)?;
             Ok(found.map_or(Value::Na, |(_, value)| value))
         },
     ),
@@ -270,7 +270,7 @@ pub static FUNCTIONS: &[Builtin] = &[
         &[Param::new("condition", Kind::Cond)],
         Ret::Int,
         |cx, args| {
-            let last = cx.value_back(args.cond(0).then_some(Value::Na), 0);
+            let last = cx.value_back(args.cond(0).then_some(Value::Na), 0)?;
             let bar = cx.env.bar;
             Ok(last.map_or(Value::Na, |(at, _)| Value::Int((bar - at) as i64)))
         },

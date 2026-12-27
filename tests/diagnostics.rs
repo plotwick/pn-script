@@ -517,7 +517,7 @@ fn an_endless_loop_stops() {
     let message = "the loops have more than 1000000 iterations (bar 0)";
     one_error(&source, Runtime, 4, 1, message);
     let source = script(6, "x = 0\nfor i = 1 to 3 by 0\n    x += 1\nplot(x)");
-    let message = "the step of a loop must be more than 0 (bar 0)";
+    let message = "the step of a loop must not be 0 (bar 0)";
     one_error(&source, Runtime, 4, 19, message);
 }
 
@@ -769,4 +769,69 @@ fn an_object_argument_that_does_not_show_is_not_supported() {
         &script(6, "line.new(0, 1, 2, 3, force_overlay = false)"),
         &[1.0],
     );
+}
+
+/// A string of 40,960 bytes with the name `s`. The text of the next line starts on line 6.
+const LONG_STRING: &str = "s = \"0123456789\"\nfor i = 0 to 11\n    s := s + s\n";
+
+#[test]
+fn many_export_words_are_an_error_and_not_a_crash() {
+    let source = script(6, &format!("{}x = 1", "export ".repeat(20_000)));
+    let message = "more than 64 levels of nesting";
+    let column = 7 * 65 + 1;
+    one_error(&source, Syntax, 3, column, message);
+}
+
+#[test]
+fn a_string_that_is_too_long_is_an_error_before_it_exists() {
+    let message = "a string has more than 40960 bytes (bar 0)";
+    let body = format!("{LONG_STRING}r = str.replace_all(s, \"\", s)\nplot(str.length(r))");
+    one_error(&script(6, &body), Runtime, 6, 5, message);
+    let pattern = "{0}".repeat(1_000);
+    let body = format!("{LONG_STRING}r = str.format(\"{pattern}\", s)\nplot(str.length(r))");
+    one_error(&script(6, &body), Runtime, 6, 5, message);
+}
+
+#[test]
+fn work_on_long_strings_counts_as_work() {
+    for call in [
+        "str.contains(str.replace_all(s, \"0\", \"1\"), \"x\") ? 1 : 0",
+        "s + \"\" == s ? 1 : 0",
+        "str.length(s)",
+    ] {
+        let body = format!("{LONG_STRING}n = 0\nfor i = 1 to 900000\n    n += {call}\nplot(n)");
+        let errors = errors(&script(6, &body));
+        assert!(errors[0].message.contains("too much time"), "{errors:?}");
+    }
+}
+
+#[test]
+fn old_strings_have_a_memory_limit() {
+    // Each bar has a different string of 40,000 bytes, and `[1]` keeps all of them.
+    let body = "s = str.tostring(bar_index + 1000)\nfor i = 1 to 4\n    s := s + s + s + s + s + \
+                s + s + s + s + s\nplot(str.length(s[1]))";
+    let source = script(6, body);
+    let errors = run_on(&source, &daily(&[1.0; 4_000]), &[]).unwrap_err();
+    let message = &errors[0].message;
+    let expected = "the strings of this script use too much memory";
+    assert!(message.starts_with(expected), "{message}");
+    // Equal strings share one text, so they have no limit.
+    let body = format!("{LONG_STRING}plot(str.length(s[1]))");
+    let output = run_on(&script(6, &body), &daily(&[1.0; 20_000]), &[]).unwrap();
+    assert_eq!(output.plots[0].values[19_999], 40_960.0);
+}
+
+#[test]
+fn constant_strings_have_a_memory_limit() {
+    let text = "x".repeat(40_000);
+    // Each use of a name shares the text.
+    let uses: String = (0..5_000).map(|i| format!("a{i} = s\n")).collect();
+    let source = script(6, &format!("s = \"{text}\"\n{uses}plot(str.length(a1))"));
+    let output = run_on(&source, &daily(&[1.0]), &[]).unwrap();
+    assert_eq!(output.plots[0].values, [40_000.0]);
+    // 500 different strings of 40 KB are 20 MB.
+    let sums: String = (0..500).map(|i| format!("a{i} = s + \"{i}\"\n")).collect();
+    let errors = errors(&script(6, &format!("s = \"{text}\"\n{sums}plot(1)")));
+    let expected = "the constant strings of this script use too much memory";
+    assert_eq!(errors[0].message, expected);
 }

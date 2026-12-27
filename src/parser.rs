@@ -661,7 +661,8 @@ impl Parser<'_> {
             }
             Keyword::Export if next.is_some() || self.keyword_after_export() => {
                 self.bump();
-                let name = match self.stmt()? {
+                // Without a limit, a long list of `export` words overflows the stack.
+                let name = match self.nested(Self::stmt)? {
                     Stmt::FuncDef { name, .. } | Stmt::VarDecl { name, .. } => Some(name),
                     Stmt::Unsupported { name, .. } => name,
                     _ => None,

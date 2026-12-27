@@ -224,6 +224,15 @@ impl CStmt {
 }
 
 impl CExpr {
+    /// The left side of a binary operator. The left side of a chain such as `a + b + c` is deep.
+    pub fn left(&self) -> Option<&CExpr> {
+        match &self.kind {
+            CKind::Arithmetic(_, left, _) | CKind::Compare(_, left, _) => Some(left),
+            CKind::Logic { operands, .. } => Some(&operands[0]),
+            _ => None,
+        }
+    }
+
     /// The expressions and the blocks directly below this expression.
     pub fn parts(&self) -> (Vec<&CExpr>, Vec<&CBlock>) {
         let mut exprs: Vec<&CExpr> = Vec::new();

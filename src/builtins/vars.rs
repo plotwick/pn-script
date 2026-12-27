@@ -63,7 +63,7 @@ impl<'a> Env<'a> {
 
     /// The number of the calendar day in New York.
     pub fn day(self) -> f64 {
-        time::day_number(self.current().time)
+        time::day_number(self)
     }
 
     fn last(self) -> usize {
@@ -134,20 +134,14 @@ static VARS: &[Var] = &[
     var("last_bar_time", Ty::Int, |env| {
         Value::Int(env.bar_at(env.last()).time)
     }),
-    var("year", Ty::Int, |env| time::year(env.current().time)),
-    var("month", Ty::Int, |env| time::month(env.current().time)),
-    var("weekofyear", Ty::Int, |env| {
-        time::week_of_year(env.current().time)
-    }),
-    var("dayofmonth", Ty::Int, |env| {
-        time::day_of_month(env.current().time)
-    }),
-    var("dayofweek", Ty::Int, |env| {
-        time::day_of_week(env.current().time)
-    }),
-    var("hour", Ty::Int, |env| time::hour(env.current().time)),
-    var("minute", Ty::Int, |env| time::minute(env.current().time)),
-    var("second", Ty::Int, |env| time::second(env.current().time)),
+    var("year", Ty::Int, time::year),
+    var("month", Ty::Int, time::month),
+    var("weekofyear", Ty::Int, time::week_of_year),
+    var("dayofmonth", Ty::Int, time::day_of_month),
+    var("dayofweek", Ty::Int, time::day_of_week),
+    var("hour", Ty::Int, time::hour),
+    var("minute", Ty::Int, time::minute),
+    var("second", Ty::Int, time::second),
     var("barstate.isfirst", Ty::Bool, |env| {
         Value::Bool(env.bar == 0)
     }),
@@ -268,7 +262,7 @@ pub static FUNCTIONS: &[Builtin] = &[
         Ret::First,
         |cx, args| {
             let value = args.get(0).filter(|value| !value.is_na()).cloned();
-            let last = cx.value_back(value, 0);
+            let last = cx.value_back(value, 0)?;
             Ok(last.map_or(Value::Na, |(_, value)| value))
         },
     ),

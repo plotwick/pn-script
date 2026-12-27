@@ -37,16 +37,23 @@ pub struct Owner {
 pub fn owners(chart: &BarSeries, secondary: &BarSeries) -> Vec<Option<Owner>> {
     let timeframe = secondary.timeframe;
     let is_intraday = matches!(timeframe, TimeFrame::Min(_) | TimeFrame::Hour(_));
-    let (position, length): (fn(i64, TimeFrame) -> i64, i64) = if is_intraday {
-        (|time, _| time, i64::from(timeframe.minutes()) * 60_000)
+    let length = if is_intraday {
+        i64::from(timeframe.minutes()) * 60_000
     } else {
-        (period_number, 1)
+        1
+    };
+    let position = |time: i64, bars: TimeFrame| {
+        if is_intraday {
+            time
+        } else {
+            period_number(time, bars, timeframe)
+        }
     };
     let starts = secondary.bars.iter();
     let starts: Vec<i64> = starts.map(|bar| position(bar.time, timeframe)).collect();
     // The index of the secondary bar, and true if the chart bar is inside it.
     let places = chart.bars.iter().map(|bar| {
-        let at = position(bar.time, timeframe);
+        let at = position(bar.time, chart.timeframe);
         let index = starts
             .partition_point(|start| *start <= at)
             .checked_sub(1)?;

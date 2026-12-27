@@ -548,3 +548,109 @@ fn a_call_that_fails_on_many_bars_keeps_its_frame() {
     let output = run_on(&source, &data, &[]).unwrap_or_else(|errors| panic!("{errors:?}"));
     assert_eq!(output.plots[0].values[10_150], 1.0);
 }
+
+#[test]
+fn a_daily_bar_at_midnight_in_utc_has_the_utc_date() {
+    // The first bar of `daily` is Monday, 2025-01-06, at midnight in New York, 5 hours after
+    // midnight in UTC. Monday is day 2.
+    let mut chart = daily(&[1.0, 2.0]).0;
+    let source = script(
+        6,
+        "plot(dayofmonth)\nplot(dayofweek)\nplot(dayofweek(time))",
+    );
+    for shift in [0, 5 * 60 * 60 * 1000] {
+        chart.bars.iter_mut().for_each(|bar| bar.time -= shift);
+        let data = LoadedData::new(Arc::new(chart.clone()), vec![]);
+        let plots = run_on(&source, &data, &[]).unwrap().plots;
+        assert_values(&plots[0].values, &[6.0, 7.0], "dayofmonth");
+        assert_values(&plots[1].values, &[2.0, 3.0], "dayofweek");
+        assert_values(&plots[2].values, &[2.0, 3.0], "dayofweek(time)");
+    }
+    // An hourly bar at that time is in the evening of the day before.
+    chart.timeframe = TimeFrame::Hour(1);
+    let data = LoadedData::new(Arc::new(chart), vec![]);
+    let plots = run_on(&source, &data, &[]).unwrap().plots;
+    assert_eq!((plots[0].values[0], plots[1].values[0]), (5.0, 1.0));
+}
+
+#[test]
+fn a_time_out_of_range_has_no_date() {
+    // Each time is in range in UTC, but not in the time zone.
+    let body = "plot(year(-8334601228800000))\n\
+                plot(hour(8210266876799999, \"UTC+14\"))\n\
+                plot(year(time - 9000000000000000))";
+    for plot in run(&script(6, body), &[1.0]).plots {
+        assert_values(&plot.values, &[NAN], &plot.name);
+    }
+}
+
+#[test]
+fn the_sign_of_a_loop_step_has_no_effect() {
+    // 3 + 2 + 1 + 0 = 6, and 3 + 1 = 4
+    for version in [5, 6] {
+        for (step, sum) in [("-1", 6.0), ("1", 6.0), ("-2", 4.0), ("-2.0", 4.0)] {
+            let body = format!("s = 0.0\nfor i = 3 to 0 by {step}\n    s += i\nplot(s)");
+            let source = script(version, &body);
+            assert_values(&run(&source, &[1.0]).plots[0].values, &[sum], &source);
+        }
+    }
+}
+
+#[test]
+fn a_float_constant_of_version_5_has_a_fraction() {
+    // The type of the left operand is float, although its value has no fraction.
+    for (value, expected) in [
+        ("(true ? 1 : 2.5) / 2", 0.5),
+        ("math.max(3, 2.5) / 2", 1.5),
+        ("nz(5, 2.5) / 2", 2.5),
+        ("(true ? 1 : 2) / 2", 0.0),
+    ] {
+        assert_plot(5, &format!("plot({value})"), &[expected; 5]);
+    }
+}
+
+#[test]
+fn a_long_chain_of_operators_runs() {
+    // The closes go from 10 to 14.
+    let sum = vec!["close"; 900].join(" + ");
+    let expected = [9_000.0, 9_900.0, 10_800.0, 11_700.0, 12_600.0];
+    assert_plot(6, &format!("plot({sum})"), &expected);
+    // The first number that is more than the close is the close plus 1.
+    let chain: String = (0..450).map(|i| format!("close < {i} ? {i} : ")).collect();
+    let expected = [11.0, 12.0, 13.0, 14.0, 15.0];
+    assert_plot(6, &format!("plot({chain}0)"), &expected);
+    // Each `and` has a new condition.
+    let all: Vec<String> = (0..400).map(|i| format!("close != {i}.5")).collect();
+    assert_plot(
+        6,
+        &format!("plot({} ? 1 : 0)", all.join(" and ")),
+        &[1.0; 5],
+    );
+}
+
+#[test]
+fn a_chain_with_a_request_in_its_last_part_runs() {
+    let chain: String = (0..300)
+        .map(|i| format!("close == -{i} ? {i} : "))
+        .collect();
+    let sum = "0 + ".repeat(300);
+    let request = "request.security(\"B\", \"\", close)";
+    for body in [format!("{chain}{request}"), format!("{sum}{request}")] {
+        let plots = with_other(&script(6, &format!("plot({body})")));
+        assert_values(&plots[0], &[1.0, 2.0, 3.0, 4.0], "chain");
+    }
+}
+
+#[test]
+fn many_plots_with_one_title_have_different_names() {
+    // A search from the first number for each name needs minutes for this script.
+    let source = script(6, &"plot(close)\n".repeat(8_000));
+    let plots = run(&source, &[1.0]).plots;
+    assert_eq!((&*plots[0].name, &*plots[1].name), ("Plot", "Plot #2"));
+    assert_eq!(plots[7_999].name, "Plot #8000");
+    // A title that is also the next number does not come two times.
+    let body = "plot(1, \"A\")\nplot(1, \"A #2\")\nplot(1, \"A\")\nplot(1, \"A #2\")";
+    let plots = run(&script(6, body), &[1.0]).plots;
+    let names: Vec<_> = plots.iter().map(|plot| plot.name.as_str()).collect();
+    assert_eq!(names, ["A", "A #2", "A #3", "A #2 #2"]);
+}

@@ -23,7 +23,7 @@ use study_core::DiagnosticCode;
 
 use crate::objects::ObjectStore;
 use crate::value::{Const, Ty, Value};
-use array::{ElemType, Items};
+use array::{ElemType, Items, text_weight};
 use vars::Env;
 
 /// What a parameter accepts.
@@ -412,19 +412,29 @@ impl<'a> Cx<'a> {
 
     /// Adds a value to the next track of values, if there is one. Gives the value `offset` places
     /// before the last one, and its bar.
-    pub fn value_back(&mut self, value: Option<Value>, offset: usize) -> Option<(usize, Value)> {
+    ///
+    /// A string that stays in the track counts as memory of the run.
+    pub fn value_back(
+        &mut self,
+        value: Option<Value>,
+        offset: usize,
+    ) -> Result<Option<(usize, Value)>, Fault> {
+        let heap = &self.env.market.heap;
         let index = self.state.next_value;
         self.state.next_value += 1;
         if index == self.state.values.len() {
             self.state.values.push(Track(Vec::new()));
         }
         let track = &mut self.state.values[index].0;
-        track.pop_if(|(bar, _)| *bar == self.env.bar);
+        if let Some((_, old)) = track.pop_if(|(bar, _)| *bar == self.env.bar) {
+            heap.shrink(text_weight(&old));
+        }
         if let Some(value) = value {
+            heap.grow(text_weight(&value), "strings")?;
             track.push((self.env.bar, value));
         }
-        let index = track.len().checked_sub(offset + 1)?;
-        Some(track[index].clone())
+        let index = track.len().checked_sub(offset.saturating_add(1));
+        Ok(index.map(|index| track[index].clone()))
     }
 }
 

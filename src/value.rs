@@ -1,6 +1,7 @@
 //! Runtime values, and the rules for arithmetic, comparisons, and conversions.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use study_core::Color;
 
@@ -34,13 +35,14 @@ pub(crate) enum Value {
 }
 
 /// A value of a compiled script. It has no `Rc`, so that a script can go to a different thread.
+/// All copies of a string share one text.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Const {
     Na,
     Int(i64),
     Float(f64),
     Bool(bool),
-    Str(String),
+    Str(Arc<str>),
     Color(Color),
 }
 
@@ -51,7 +53,7 @@ impl Const {
             Self::Int(value) => Value::Int(*value),
             Self::Float(value) => Value::Float(*value),
             Self::Bool(value) => Value::Bool(*value),
-            Self::Str(text) => Value::Str(text.as_str().into()),
+            Self::Str(text) => Value::str(text),
             Self::Color(color) => Value::Color(*color),
         }
     }
@@ -63,7 +65,7 @@ impl Const {
             Value::Int(value) => Self::Int(*value),
             Value::Float(value) => Self::Float(*value),
             Value::Bool(value) => Self::Bool(*value),
-            Value::Str(text) => Self::Str(text.to_string()),
+            Value::Str(text) => Self::Str((&**text).into()),
             Value::Color(color) => Self::Color(*color),
             Value::Tuple(_)
             | Value::Plot(_)
@@ -101,6 +103,16 @@ impl Value {
 
     pub fn is_too_long(&self) -> bool {
         matches!(self, Self::Str(text) if text.len() > MAX_TEXT)
+    }
+
+    /// The work for a function or an operator that reads or makes this value, in evaluated
+    /// expressions. Only a long string is more work than the call itself.
+    #[inline]
+    pub fn text_work(&self) -> u64 {
+        match self {
+            Self::Str(text) => text.len() as u64 / 16,
+            _ => 0,
+        }
     }
 
     pub fn is_na(&self) -> bool {

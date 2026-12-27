@@ -47,6 +47,8 @@ assert_eq!(output.plots[0].values[1..], [1.5, 2.5]);
 
 The crate `pinescript::study_core` has the shared types. An unsupported feature gives an `Unsupported` diagnostic with a line and a column.
 
+The time of a daily, weekly, or monthly bar can be midnight in New York or midnight in UTC.
+
 ## Development
 
 ```bash

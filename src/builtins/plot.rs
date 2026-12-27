@@ -307,6 +307,6 @@ pub fn constant(name: &str) -> Option<(Const, Ty)> {
         let separator = if family.contains('.') { '_' } else { '.' };
         let member = name.strip_prefix(family)?.strip_prefix(separator)?;
         let is_known = members.contains(&member);
-        is_known.then(|| (Const::Str(member.to_string()), Ty::Member(family)))
+        is_known.then(|| (Const::Str(member.into()), Ty::Member(family)))
     })
 }

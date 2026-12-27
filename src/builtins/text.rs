@@ -76,10 +76,15 @@ pub static FUNCTIONS: &[Builtin] = &[
         Ret::Str,
         |_, args| {
             let texts = (args.text(0), args.text(1), args.text(2));
-            Ok(match texts {
-                (Some(text), Some(from), Some(to)) => Value::str(&text.replace(&*from, &to)),
-                _ => Value::Na,
-            })
+            let (Some(text), Some(from), Some(to)) = texts else {
+                return Ok(Value::Na);
+            };
+            // The result can be much longer than the limit, so this check comes before it exists.
+            let count = text.matches(&*from).count();
+            if text.len() - count * from.len() + count * to.len() > MAX_TEXT {
+                return Err(text_limit().into());
+            }
+            Ok(Value::str(&text.replace(&*from, &to)))
         },
     ),
     Builtin::pure(
@@ -147,7 +152,7 @@ pub fn constant(name: &str) -> Option<(Const, Ty)> {
     let format = name.strip_prefix("format.")?;
     let names = ["inherit", "mintick", "percent", "price", "volume"];
     let is_known = names.contains(&format);
-    is_known.then(|| (Const::Str(format.to_string()), Ty::Str))
+    is_known.then(|| (Const::Str(format.into()), Ty::Str))
 }
 
 fn test(args: &Args, test: fn(&str, &str) -> bool) -> Result {
@@ -307,6 +312,10 @@ fn format(text: &str, args: &Args) -> std::result::Result<String, Fault> {
                 result.push_str(&placeholder_text(&placeholder, args)?);
             }
             _ => result.push(c),
+        }
+        // Many placeholders for one long string could use all memory.
+        if result.len() > MAX_TEXT {
+            return Err(text_limit().into());
         }
     }
     Ok(result)

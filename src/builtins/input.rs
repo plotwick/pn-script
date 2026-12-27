@@ -160,7 +160,7 @@ pub(crate) fn declaration(
             Const::Int(value) => InputValue::Number(*value as f64),
             Const::Float(value) => InputValue::Number(*value),
             Const::Bool(value) => InputValue::Bool(*value),
-            Const::Str(text) => InputValue::Text(text.clone()),
+            Const::Str(text) => InputValue::Text(text.to_string()),
             Const::Color(color) => InputValue::Text(color_text(*color)),
             Const::Na => InputValue::Number(f64::NAN),
         },
@@ -174,7 +174,7 @@ pub(crate) fn declaration(
 
 fn text(value: &Const) -> Option<String> {
     match value {
-        Const::Str(text) => Some(text.clone()),
+        Const::Str(text) => Some(text.to_string()),
         _ => None,
     }
 }

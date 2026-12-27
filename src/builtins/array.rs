@@ -17,9 +17,9 @@ type Result<T = Value> = std::result::Result<T, Fault>;
 /// The limit for the size of an array (user manual, page "Arrays").
 const MAX_ITEMS: usize = 100_000;
 
-/// The limit for all arrays of a run together. An item counts as 1, and a string counts more. The
-/// history of a variable can keep one array for each bar, so the limit for one array is not
-/// sufficient.
+/// The limit for all arrays of a run together, and for the old strings of its variables. An item
+/// counts as 1, and a string counts more. The history of a variable can keep one array or one
+/// string for each bar, so the limit for one of them is not sufficient.
 const MAX_HEAP: usize = 5_000_000;
 
 /// The type of the items of an array.
@@ -99,9 +99,25 @@ impl ElemType {
     }
 }
 
-/// The count of the items in all arrays of a run.
+/// The count of the items in all arrays of a run, with the old strings of its variables.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Heap(Rc<Cell<usize>>);
+
+impl Heap {
+    /// Adds the weight of values that stay in memory. `what` is the kind of the values.
+    pub fn grow(&self, weight: usize, what: &str) -> Result<()> {
+        let total = self.0.get() + weight;
+        if total > MAX_HEAP {
+            return Err(format!("the {what} of this script use too much memory").into());
+        }
+        self.0.set(total);
+        Ok(())
+    }
+
+    pub fn shrink(&self, weight: usize) {
+        self.0.set(self.0.get() - weight);
+    }
+}
 
 /// What a script can do with an array.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,9 +142,15 @@ pub(crate) struct ArrayData {
 pub(crate) type ArrayRef = Rc<RefCell<ArrayData>>;
 
 fn weight(value: &Value) -> usize {
+    1 + text_weight(value)
+}
+
+/// The weight of the text of a string. All other values have no text.
+pub(crate) fn text_weight(value: &Value) -> usize {
     match value {
-        Value::Str(text) => 1 + text.len() / size_of::<Value>(),
-        _ => 1,
+        Value::Str(text) => text.len() / size_of::<Value>(),
+        Value::Tuple(items) => items.iter().map(text_weight).sum(),
+        _ => 0,
     }
 }
 
@@ -157,19 +179,13 @@ impl ArrayData {
         if self.items.len() + items > MAX_ITEMS {
             return Err(size_limit());
         }
-        let total = self.heap.0.get() + weight;
-        if total > MAX_HEAP {
-            return Err("the arrays of this script use too much memory"
-                .to_string()
-                .into());
-        }
-        self.heap.0.set(total);
+        self.heap.grow(weight, "arrays")?;
         self.weight += weight;
         Ok(())
     }
 
     fn shrink(&mut self, weight: usize) {
-        self.heap.0.set(self.heap.0.get() - weight);
+        self.heap.shrink(weight);
         self.weight -= weight;
     }
 
@@ -508,7 +524,7 @@ pub static FUNCTIONS: &[Builtin] = &[
         |cx, args| {
             let is_descending = args.text(1).as_deref() == Some("descending");
             let mut array = writable(args)?;
-            count_sort(cx, array.items.len());
+            count_sort(cx, array.weight);
             array.items.sort_by(order);
             if is_descending {
                 array.items.reverse();
@@ -632,7 +648,8 @@ fn find(cx: &mut Cx, args: &Args) -> Result<Option<usize>> {
     let value = args.value(1);
     let is_equal = |item: &Value| compare(BinOp::Eq, item, &value) == Some(true);
     let index = array.items.iter().position(is_equal);
-    cx.work += index.unwrap_or(array.items.len()) as u64;
+    // A comparison of two long strings is much work.
+    cx.work += index.unwrap_or(array.items.len()) as u64 * (1 + value.text_work());
     Ok(index)
 }
 

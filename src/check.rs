@@ -6,6 +6,7 @@
 //! An expression with an error has the type `Error`, and no other rule reports it again.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use study_core::{BarSeries, Diagnostic, DiagnosticCode, LineIndex, Span, TimeFrame};
 
@@ -31,6 +32,10 @@ pub(crate) const MAX_STACK: usize = 256 * 1024;
 /// The limit for the compiled functions. A function with many parameters can have a very large
 /// count of type lists.
 const MAX_FUNCTIONS: usize = 10_000;
+
+/// The limit for the text of all constant strings together, in bytes. A short expression such as
+/// `s + "1"` can make a long constant.
+const MAX_CONST_TEXT: usize = 16 * 1024 * 1024;
 
 /// The current stack address, for a comparison with `MAX_STACK`.
 pub(crate) fn stack_address() -> usize {
@@ -59,14 +64,18 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
         order: 0,
         globals: Vec::new(),
         consts: Vec::new(),
+        texts: HashMap::new(),
+        text_size: 0,
         compiled: Vec::new(),
         inputs: Vec::new(),
+        input_names: Names::default(),
         input_sites: HashMap::new(),
         input_name: None,
         requests: Vec::new(),
         request_sites: HashMap::new(),
         request_calls: 0,
         outputs: Vec::new(),
+        output_names: Names::default(),
         header: None,
         fallback_name: name,
         stack_base: stack_address(),
@@ -254,8 +263,13 @@ struct Checker<'a> {
     order: usize,
     globals: Vec<SlotInfo>,
     consts: Vec<Const>,
+    /// The index in `consts` of each string, so that each text is there only one time.
+    texts: HashMap<Arc<str>, u32>,
+    /// The bytes of all `texts`.
+    text_size: usize,
     compiled: Vec<CFunction>,
     inputs: Vec<InputInfo>,
+    input_names: Names,
     /// The input of each call site, because a function can compile more than one time.
     input_sites: HashMap<CallSiteId, u32>,
     /// The variable that gets the value of the next input call.
@@ -266,6 +280,7 @@ struct Checker<'a> {
     /// The count of the calls up to now that can run a request.
     request_calls: usize,
     outputs: Vec<OutputInfo>,
+    output_names: Names,
     header: Option<Header>,
     fallback_name: &'a str,
     stack_base: usize,
@@ -291,12 +306,35 @@ impl<'a> Checker<'a> {
     }
 
     fn constant(&mut self, value: Const, ty: Ty, span: Span) -> Typed {
-        if matches!(&value, Const::Str(text) if text.len() > MAX_TEXT) {
-            self.semantic(text_limit(), span);
-            return self.failed(span);
+        let value = match value {
+            // For example, `true ? 1 : 2.5` selects an integer, but its type is float. A division
+            // in version 5 must not see an integer then.
+            Const::Int(value) if ty == Ty::Float => Const::Float(value as f64),
+            value => value,
+        };
+        let known = match &value {
+            Const::Str(text) => {
+                if text.len() > MAX_TEXT {
+                    self.semantic(text_limit(), span);
+                    return self.failed(span);
+                }
+                self.texts.get(text).copied()
+            }
+            _ => None,
+        };
+        let index = known.unwrap_or(self.consts.len() as u32);
+        if known.is_none() {
+            if let Const::Str(text) = &value {
+                if self.text_size + text.len() > MAX_CONST_TEXT {
+                    let message = "the constant strings of this script use too much memory";
+                    self.semantic(message, span);
+                    return self.failed(span);
+                }
+                self.text_size += text.len();
+                self.texts.insert(Arc::clone(text), index);
+            }
+            self.consts.push(value.clone());
         }
-        self.consts.push(value.clone());
-        let index = self.consts.len() as u32 - 1;
         Typed {
             constant: Some(value),
             ..Typed::new(CKind::Const(index), span, ty)
@@ -841,9 +879,7 @@ impl<'a> Checker<'a> {
                 self.unary(*op, value, span)
             }
             Expr::Binary { .. } => self.binary_chain(ctx, expr),
-            Expr::Ternary {
-                cond, then, other, ..
-            } => self.ternary(ctx, cond, then, other, span),
+            Expr::Ternary { .. } => self.ternary_chain(ctx, expr),
             Expr::History { base, offset, .. } => self.history(ctx, base, offset, span),
             Expr::Call {
                 callee,
@@ -926,7 +962,7 @@ impl<'a> Checker<'a> {
         let (value, ty) = match literal {
             Lit::Int(value) => (Const::Int(*value), Ty::Int),
             Lit::Float(value) => (Const::Float(*value), Ty::Float),
-            Lit::Str(text) => (Const::Str(text.clone()), Ty::Str),
+            Lit::Str(text) => (Const::Str(text.as_str().into()), Ty::Str),
             Lit::Color(color) => (Const::Color(*color), Ty::Color),
             Lit::Bool(value) => (Const::Bool(*value), Ty::Bool),
             Lit::Na => (Const::Na, Ty::Na),
@@ -1138,22 +1174,38 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn ternary(
-        &mut self,
-        ctx: &mut Ctx,
-        cond: &'a Expr,
-        then: &'a Expr,
-        other: &'a Expr,
-        span: Span,
-    ) -> Typed {
-        let cond = self.expr(ctx, cond);
+    /// Checks `a ? b : c ? d : e`. The last part of such a chain is deep, so this is a loop.
+    fn ternary_chain(&mut self, ctx: &mut Ctx, expr: &'a Expr) -> Typed {
+        let mut parts = Vec::new();
+        let mut last = expr;
+        let branches = ctx.branches;
+        while let Expr::Ternary {
+            cond,
+            then,
+            other,
+            span,
+        } = last
+        {
+            let before = self.request_calls;
+            let cond = self.expr(ctx, cond);
+            ctx.branches += 1;
+            let then = self.expr(ctx, then);
+            parts.push((before, cond, then, *span));
+            last = other;
+        }
+        let mut value = self.expr(ctx, last);
+        ctx.branches = branches;
+        while let Some((before, cond, then, span)) = parts.pop() {
+            value = self.ternary(cond, then, value, span);
+            value.expr.has_request = self.request_calls > before;
+        }
+        value
+    }
+
+    fn ternary(&mut self, cond: Typed, then: Typed, other: Typed, span: Span) -> Typed {
         let selected = cond.constant.as_ref().map(Const::value);
         let selected = selected.and_then(|value| value.as_condition());
         let cond = self.cond(cond);
-        ctx.branches += 1;
-        let then = self.expr(ctx, then);
-        let other = self.expr(ctx, other);
-        ctx.branches -= 1;
         if then.ty == Ty::Void || other.ty == Ty::Void || !self.agrees(&then.ty, &other.ty) {
             let message = format!(
                 "the two values of '?:' have different types: {} and {}",
@@ -1987,7 +2039,7 @@ impl<'a> Checker<'a> {
             }
         }
         let text = |name: &str| match values.get(name) {
-            Some(Const::Str(text)) if !text.is_empty() => Some(text.clone()),
+            Some(Const::Str(text)) if !text.is_empty() => Some(text.to_string()),
             _ => None,
         };
         // An empty text is the time frame of the chart.
@@ -2073,16 +2125,13 @@ impl<'a> Checker<'a> {
             }
         };
         let title = match self.const_arg(builtin, args, "title") {
-            Some(Const::Str(title)) if !title.is_empty() => Some(title),
+            Some(Const::Str(title)) if !title.is_empty() => Some(title.to_string()),
             _ => None,
         };
         let name = title.or_else(|| self.input_name.map(str::to_string));
         let name = name.unwrap_or_else(|| format!("Input {}", self.inputs.len() + 1));
         // The command line finds an input without regard to case.
-        let name = unique(name, |name| {
-            let mut inputs = self.inputs.iter();
-            inputs.any(|other| other.decl.name.eq_ignore_ascii_case(name))
-        });
+        let name = self.input_names.unique(name, str::to_ascii_lowercase);
         let number = |value: Option<Const>| {
             let value = value?.value().as_f64();
             Some(value).filter(|value| !value.is_nan())
@@ -2147,7 +2196,7 @@ impl<'a> Checker<'a> {
         // A constant of a family has the name of the member as its value.
         let is_on = |arg: Option<Typed>| match arg.map(|arg| (arg.constant, arg.expr.span)) {
             None => Ok(false),
-            Some((Some(Const::Str(member)), _)) => Ok(member == "on"),
+            Some((Some(Const::Str(member)), _)) => Ok(&*member == "on"),
             Some((_, span)) => Err(span),
         };
         let (gaps_on, lookahead_on) = match (is_on(next()), is_on(next())) {
@@ -2204,7 +2253,7 @@ impl<'a> Checker<'a> {
             (Some(Const::Str(text)), _) => {
                 let is_timeframe = chart == Origin::Timeframe;
                 match parse_timeframe(text).err().filter(|_| is_timeframe) {
-                    None => return Some(ContextArg::Literal(text.clone())),
+                    None => return Some(ContextArg::Literal(text.to_string())),
                     Some(message) => message,
                 }
             }
@@ -2229,7 +2278,7 @@ impl<'a> Checker<'a> {
             return self.failed(span);
         }
         let title = match self.const_arg(builtin, &args, "title") {
-            Some(Const::Str(title)) if !title.is_empty() => title,
+            Some(Const::Str(title)) if !title.is_empty() => title.to_string(),
             _ => match kind {
                 OutputFn::Plot => "Plot",
                 OutputFn::Shape => "Shapes",
@@ -2241,9 +2290,7 @@ impl<'a> Checker<'a> {
             }
             .to_string(),
         };
-        let name = unique(title, |name| {
-            self.outputs.iter().any(|other| other.name == name)
-        });
+        let name = self.output_names.unique(title, str::to_string);
         self.outputs.push(OutputInfo {
             builtin,
             kind,
@@ -2259,13 +2306,38 @@ fn exprs(args: Vec<Option<Typed>>) -> Vec<Option<CExpr>> {
     args.into_iter().map(|arg| Some(arg?.expr)).collect()
 }
 
-/// Adds ` #2`, ` #3`, and so on to a name that is not new.
-fn unique(name: String, is_used: impl Fn(&str) -> bool) -> String {
-    if !is_used(&name) {
-        return name;
+/// The names of the inputs or of the outputs.
+#[derive(Default)]
+struct Names {
+    /// Each used name as its key, with the next number to try for the same name.
+    next: HashMap<String, u32>,
+}
+
+impl Names {
+    /// Adds ` #2`, ` #3`, and so on to a name that is not new. Two names are equal if their keys
+    /// are equal.
+    ///
+    /// The numbers continue from the last one, because a search from 2 is very slow for a script
+    /// with thousands of equal names.
+    fn unique(&mut self, name: String, key: fn(&str) -> String) -> String {
+        let base = key(&name);
+        let mut count = *self.next.entry(base.clone()).or_insert(1);
+        let mut result = name.clone();
+        if count > 1 {
+            loop {
+                result = format!("{name} #{count}");
+                count += 1;
+                if !self.next.contains_key(&key(&result)) {
+                    break;
+                }
+            }
+            self.next.insert(key(&result), 2);
+        } else {
+            count = 2;
+        }
+        self.next.insert(base, count);
+        result
     }
-    let mut names = (2..).map(|count| format!("{name} #{count}"));
-    names.find(|name| !is_used(name)).unwrap_or(name)
 }
 
 fn joined(path: &[Ident]) -> String {

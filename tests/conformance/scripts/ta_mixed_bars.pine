@@ -1,0 +1,24 @@
+// The bars rise and fall. (high, low, close): (12, 9, 10), (13, 10, 12), (9, 6, 7), (10, 4, 7),
+// (12, 3, 11), (12, 10, 11). The volume is 100, 200, 300, 400, 500, 600.
+// True range, the largest of high - low, |high - close[1]|, |low - close[1]|:
+// na, max(3, 3, 0) = 3, max(3, 3, 6) = 6, max(6, 3, 3) = 6, max(9, 5, 4) = 9, max(2, 1, 1) = 2
+// Up, high - high[1] if it is more than low[1] - low and more than 0: na, 1, 0, 0, 2, 0
+// At bar 3 the high rises by 1, but the low falls by 2. At bar 4 they are 2 and 1.
+// Down, low[1] - low if it is more than high - high[1] and more than 0: na, 0, 4, 2, 0, 0
+// rma(2) is the average of bars 1 and 2, and then (value + last) / 2:
+// range: 9/2, 21/4, 57/8, 73/16. up: 1/2, 1/4, 9/8, 9/16. down: 2, 2, 1, 1/2
+// +DI = 100 * up / range: 100/9, 100/21, 300/19, 900/73. -DI: 400/9, 800/21, 800/57, 800/73
+// |+DI - -DI| / (+DI + -DI): 3/5, 7/9, 1/17, 1/17
+// ADX = 100 * rma(2) of it, from bar 3: 100 * 31/45, 100 * 286/765, 100 * 331/1530
+// Money flow: the flow of a bar is close * volume. The first bar is in both sums, and a bar with no
+// change of the close is in no sum. up: 1000, 2400, 0, 0, 5500, 0. down: 1000, 0, 2100, 0, 0, 0
+// 100 - 100 / (1 + up / down) with the sums of 2 bars: 3400/1000 gives 850/11, 2400/2100 gives
+// 160/3, 0/2100 gives 0. A down sum of 0 gives 100.
+//@version=6
+indicator("Mixed bars")
+[plus, minus, adx] = ta.dmi(2, 2)
+plot(ta.tr, "Range")
+plot(plus, "Plus")
+plot(minus, "Minus")
+plot(adx, "ADX")
+plot(ta.mfi(close, 2), "MFI")

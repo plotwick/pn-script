@@ -4,11 +4,12 @@
 //! `request.security` runs one time on each series that it needs, and then on the chart.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use study_core::{DataContext, DiagnosticCode, InputValues, Span, StudyOutput};
 
 use crate::ast::{BinOp, UnOp};
-use crate::builtins::array::{Access, ArrayData};
+use crate::builtins::array::{Access, ArrayData, Heap, text_weight};
 use crate::builtins::input::{InputInfo, Setting, resolve};
 use crate::builtins::plot::OutputFn;
 use crate::builtins::vars::{Env, Market};
@@ -58,12 +59,25 @@ impl Slot {
         }
     }
 
-    fn set(&mut self, bar: usize, value: Value) {
+    /// The old strings of the variable count as memory of `heap`.
+    fn set(&mut self, bar: usize, mut value: Value, heap: &Heap) -> Result<(), Fault> {
         if let Some(history) = &mut self.history {
-            history.pop_if(|(last, _)| *last == bar);
+            if let Some((_, old)) = history.pop_if(|(last, _)| *last == bar) {
+                let before = history.last().map(|(_, value)| value);
+                heap.shrink(kept_weight(before, &old));
+            }
+            let before = history.last().map(|(_, value)| value);
+            // A script often makes the same string on each bar. All these bars share one text.
+            if let (Value::Str(new), Some(Value::Str(old))) = (&value, before)
+                && new == old
+            {
+                value = Value::Str(Rc::clone(old));
+            }
+            heap.grow(kept_weight(before, &value), "strings")?;
             history.push((bar, value.clone()));
         }
         self.current = Some(value);
+        Ok(())
     }
 
     fn get(&self) -> Value {
@@ -79,6 +93,15 @@ impl Slot {
         let history = self.history.as_ref()?;
         let after = history.partition_point(|(other, _)| *other <= bar);
         Some(history[after.checked_sub(1)?].1.clone())
+    }
+}
+
+/// The weight of a value in the history of a variable. A value that shares its text with the value
+/// before it needs no more memory.
+fn kept_weight(before: Option<&Value>, value: &Value) -> usize {
+    match (before, value) {
+        (Some(Value::Str(a)), Value::Str(b)) if Rc::ptr_eq(a, b) => 0,
+        _ => text_weight(value),
     }
 }
 
@@ -147,10 +170,14 @@ pub(crate) struct Instance<'a> {
     objects: ObjectStore,
     /// The position of the color argument of each output.
     colors: Vec<Option<usize>>,
+    /// The chains of binary operators that are in progress.
+    chains: Vec<&'a CExpr>,
     /// Loop iterations at the current bar.
     iterations: u32,
     steps: u64,
     frames: usize,
+    /// The memory of the strings in the records.
+    record_heap: Heap,
     stack_base: usize,
 }
 
@@ -162,11 +189,14 @@ pub(crate) fn run(
 ) -> Result<StudyOutput, EvalError> {
     let Plan { groups, sources } = Plan::new(program, data, inputs)?;
     let (mut records, mut steps) = (Records::new(), 0);
+    // The strings in the records of all runs.
+    let texts = Heap::default();
     for group in &groups {
         let market = Market::new(group.series, data.tick_size(), program.version);
         let roles = &group.roles;
         let mode = Mode::Secondary { roles, records };
         let mut instance = Instance::new(program, &market, inputs, mode, steps)?;
+        instance.record_heap = texts.clone();
         instance.run_all()?;
         // The plots and the objects of this run have no use.
         steps = instance.steps;
@@ -241,9 +271,11 @@ impl<'a> Instance<'a> {
             columns: columns.collect(),
             objects: ObjectStore::new(program.header.limits),
             colors: colors.collect(),
+            chains: Vec::new(),
             iterations: 0,
             steps,
             frames: 0,
+            record_heap: Heap::default(),
             stack_base: stack_address(),
         })
     }
@@ -292,9 +324,19 @@ impl<'a> Instance<'a> {
         }
     }
 
-    fn set(&mut self, frame: &mut Frame, slot: SlotRef, value: Value) {
-        let bar = self.bar;
-        self.slot(frame, slot).set(bar, value);
+    fn set(
+        &mut self,
+        frame: &mut Frame,
+        slot: SlotRef,
+        value: Value,
+        span: Span,
+    ) -> EvalResult<()> {
+        let (bar, heap) = (self.bar, &self.market.heap);
+        self.steps += value.text_work();
+        match self.slot(frame, slot).set(bar, value, heap) {
+            Ok(()) => Ok(()),
+            Err(fault) => self.error(fault, span),
+        }
     }
 }
 
@@ -316,14 +358,16 @@ impl<'a> Instance<'a> {
                     if *once && self.slot(frame, *slot).current.is_some() {
                         self.slot(frame, *slot).get()
                     } else {
+                        let span = value.span;
                         let value = self.eval(frame, value)?;
-                        self.set(frame, *slot, value.clone());
+                        self.set(frame, *slot, value.clone(), span)?;
                         value
                     }
                 }
                 CStmt::SetTuple { slots, value } => {
+                    let span = value.span;
                     let value = self.eval(frame, value)?;
-                    self.set_tuple(frame, slots, &value);
+                    self.set_tuple(frame, slots, &value, span)?;
                     value
                 }
                 CStmt::Break => return Ok(Flow::Break),
@@ -333,16 +377,23 @@ impl<'a> Instance<'a> {
         Ok(Flow::Next(last))
     }
 
-    fn set_tuple(&mut self, frame: &mut Frame, slots: &[Option<SlotRef>], value: &Value) {
+    fn set_tuple(
+        &mut self,
+        frame: &mut Frame,
+        slots: &[Option<SlotRef>],
+        value: &Value,
+        span: Span,
+    ) -> EvalResult<()> {
         for (index, slot) in slots.iter().enumerate() {
             let item = match value {
                 Value::Tuple(items) => items.get(index).cloned(),
                 _ => None,
             };
             if let Some(slot) = slot {
-                self.set(frame, *slot, item.unwrap_or(Value::Na));
+                self.set(frame, *slot, item.unwrap_or(Value::Na), span)?;
             }
         }
+        Ok(())
     }
 
     /// Counts one iteration of a loop.
@@ -427,6 +478,10 @@ impl<'a> Instance<'a> {
                 let feature = format!("{} in request.security", item.ty().with_article());
                 return self.error(Fault::unsupported(&feature), value.span);
             }
+            let weight = text_weight(&result);
+            if let Err(fault) = self.record_heap.grow(weight, "strings") {
+                return self.error(fault, value.span);
+            }
             self.record(*child, missing, &result);
         }
         Ok(result)
@@ -455,8 +510,28 @@ impl<'a> Instance<'a> {
     /// secondary series. The value of a request does not depend on the conditions around it: the
     /// request evaluates its expression on each bar of its series (user manual, page "Other
     /// timeframes and data", section "Behavior").
-    fn skip(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<()> {
+    fn skip(&mut self, frame: &mut Frame, mut expr: &'a CExpr) -> EvalResult<()> {
         if !expr.has_request || matches!(self.mode, Mode::Primary { .. }) {
+            return Ok(());
+        }
+        // The last part of `a ? b : c ? d : e` and the left side of `a + b + c` are deep, so they
+        // must not use the stack.
+        while let CKind::Ternary(parts) = &expr.kind {
+            self.skip(frame, &parts[0])?;
+            self.skip(frame, &parts[1])?;
+            expr = &parts[2];
+        }
+        let mut rights = Vec::new();
+        while let Some(left) = expr.left() {
+            let (parts, _) = expr.parts();
+            rights.extend(parts.last().copied());
+            expr = left;
+        }
+        if !rights.is_empty() {
+            self.skip(frame, expr)?;
+            while let Some(right) = rights.pop() {
+                self.skip(frame, right)?;
+            }
             return Ok(());
         }
         let program = self.program;
@@ -497,13 +572,15 @@ impl<'a> Instance<'a> {
                     is_declaration: true,
                 } => {
                     if !*once || self.slot(frame, *slot).current.is_none() {
+                        let span = value.span;
                         let value = self.attempt(frame, value)?;
-                        self.set(frame, *slot, value);
+                        self.set(frame, *slot, value, span)?;
                     }
                 }
                 CStmt::SetTuple { slots, value } => {
+                    let span = value.span;
                     let value = self.attempt(frame, value)?;
-                    self.set_tuple(frame, slots, &value);
+                    self.set_tuple(frame, slots, &value, span)?;
                 }
                 CStmt::Set { value, .. } | CStmt::Expr(value) => self.skip(frame, value)?,
                 CStmt::Break | CStmt::Continue => {}
@@ -549,46 +626,19 @@ impl<'a> Instance<'a> {
                 let value = self.eval(frame, operand)?;
                 self.unary(*op, &value, expr.span)
             }
-            CKind::Arithmetic(op, a, b) => {
-                let a = self.eval(frame, a)?;
-                let b = self.eval(frame, b)?;
-                match arithmetic(*op, &a, &b) {
-                    Some(value) if value.is_too_long() => self.error(text_limit(), expr.span),
-                    Some(value) => Ok(value),
-                    None => self.wrong_operands(expr.span),
+            CKind::Arithmetic(..) | CKind::Compare(..) | CKind::Logic { .. } => {
+                // Most expressions are not a chain, and they do not need the loop.
+                if let Some(left) = expr.left().filter(|left| left.left().is_none()) {
+                    let left = self.eval(frame, left)?;
+                    return self.binary(frame, expr, left);
                 }
+                let base = self.chains.len();
+                let result = self.binary_chain(frame, expr);
+                // After an error, a part of the chain is still there.
+                self.chains.truncate(base);
+                result
             }
-            CKind::Compare(op, a, b) => {
-                let a = self.eval(frame, a)?;
-                let b = self.eval(frame, b)?;
-                match compare(*op, &a, &b) {
-                    Some(value) => Ok(Value::Bool(value)),
-                    None => self.wrong_operands(expr.span),
-                }
-            }
-            CKind::Logic {
-                op,
-                is_lazy,
-                operands,
-            } => {
-                let decides = *op == BinOp::Or;
-                let first = self.cond(frame, &operands[0])?;
-                if *is_lazy && first == decides {
-                    self.skip(frame, &operands[1])?;
-                    return Ok(Value::Bool(decides));
-                }
-                let second = self.cond(frame, &operands[1])?;
-                Ok(Value::Bool(match op {
-                    BinOp::Or => first || second,
-                    _ => first && second,
-                }))
-            }
-            // Only the selected value is calculated, so the state in the other one does not move.
-            CKind::Ternary(parts) => {
-                let selected = if self.cond(frame, &parts[0])? { 1 } else { 2 };
-                self.skip(frame, &parts[3 - selected])?;
-                self.eval(frame, &parts[selected])
-            }
+            CKind::Ternary(_) => self.ternary_chain(frame, expr),
             CKind::Tuple(items) => {
                 let items: EvalResult<Vec<Value>> =
                     items.iter().map(|item| self.eval(frame, item)).collect();
@@ -631,6 +681,80 @@ impl<'a> Instance<'a> {
         }
     }
 
+    /// Evaluates `a + b + c`. The left side of such a chain is deep, so this is a loop.
+    fn binary_chain(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<Value> {
+        let base = self.chains.len();
+        let mut first = expr;
+        while let Some(left) = first.left() {
+            self.chains.push(first);
+            first = left;
+        }
+        let mut value = self.eval(frame, first)?;
+        while self.chains.len() > base
+            && let Some(expr) = self.chains.pop()
+        {
+            self.steps += 1;
+            value = self.binary(frame, expr, value)?;
+        }
+        Ok(value)
+    }
+
+    /// Evaluates the right side of a binary operator, and then the operator.
+    fn binary(&mut self, frame: &mut Frame, expr: &'a CExpr, left: Value) -> EvalResult<Value> {
+        match &expr.kind {
+            CKind::Arithmetic(op, _, right) => {
+                let right = self.eval(frame, right)?;
+                match arithmetic(*op, &left, &right) {
+                    Some(value) if value.is_too_long() => self.error(text_limit(), expr.span),
+                    Some(value) => {
+                        self.steps += value.text_work();
+                        Ok(value)
+                    }
+                    None => self.wrong_operands(expr.span),
+                }
+            }
+            CKind::Compare(op, _, right) => {
+                let right = self.eval(frame, right)?;
+                self.steps += left.text_work();
+                match compare(*op, &left, &right) {
+                    Some(value) => Ok(Value::Bool(value)),
+                    None => self.wrong_operands(expr.span),
+                }
+            }
+            CKind::Logic {
+                op,
+                is_lazy,
+                operands,
+            } => {
+                let decides = *op == BinOp::Or;
+                let first = self.condition(&left, operands[0].span)?;
+                if *is_lazy && first == decides {
+                    self.skip(frame, &operands[1])?;
+                    return Ok(Value::Bool(decides));
+                }
+                let second = self.cond(frame, &operands[1])?;
+                Ok(Value::Bool(match op {
+                    BinOp::Or => first || second,
+                    _ => first && second,
+                }))
+            }
+            _ => Ok(left),
+        }
+    }
+
+    /// Evaluates `a ? b : c ? d : e`. The last part of such a chain is deep, so this is a loop.
+    ///
+    /// Only the selected value is calculated, so the state in the other one does not move.
+    fn ternary_chain(&mut self, frame: &mut Frame, mut expr: &'a CExpr) -> EvalResult<Value> {
+        while let CKind::Ternary(parts) = &expr.kind {
+            self.steps += 1;
+            let selected = if self.cond(frame, &parts[0])? { 1 } else { 2 };
+            self.skip(frame, &parts[3 - selected])?;
+            expr = &parts[selected];
+        }
+        self.eval(frame, expr)
+    }
+
     fn check_stack(&self, span: Span) -> EvalResult<()> {
         if self.stack_base.abs_diff(stack_address()) > MAX_STACK {
             let message = "the script has too many levels of nesting";
@@ -647,9 +771,13 @@ impl<'a> Instance<'a> {
 
     fn cond(&mut self, frame: &mut Frame, expr: &'a CExpr) -> EvalResult<bool> {
         let value = self.eval(frame, expr)?;
+        self.condition(&value, expr.span)
+    }
+
+    fn condition(&self, value: &Value, span: Span) -> EvalResult<bool> {
         match value.as_condition() {
             Some(value) => Ok(value),
-            None => self.error("a condition must be a bool".to_string(), expr.span),
+            None => self.error("a condition must be a bool".to_string(), span),
         }
     }
 
@@ -683,8 +811,9 @@ impl<'a> Instance<'a> {
                 offset,
                 is_bool,
             } => {
+                let span = value.span;
                 let value = self.eval(frame, value)?;
-                self.set(frame, *slot, value);
+                self.set(frame, *slot, value, span)?;
                 (offset, *is_bool)
             }
             _ => return Ok(Value::Na),
@@ -744,7 +873,7 @@ impl<'a> Instance<'a> {
         let mut call = || {
             for (index, arg) in args.iter().enumerate() {
                 let value = self.eval(frame, arg)?;
-                callee.slots[index].set(self.bar, value);
+                self.set(&mut callee, SlotRef::Local(index as u32), value, arg.span)?;
             }
             self.path.push(child);
             let flow = self.block(&mut callee, &function.body)?;
@@ -795,6 +924,10 @@ impl<'a> Instance<'a> {
         };
         // A window with many values is as much work as many expressions.
         self.steps += cx.work;
+        // The same is true for a long string.
+        for value in values.iter().flatten().chain(&result) {
+            self.steps += value.text_work();
+        }
         match result {
             Ok(value) if value.is_too_long() => self.error(text_limit(), span),
             Ok(value) => Ok(value),
@@ -1006,9 +1139,14 @@ impl<'a> Instance<'a> {
         let mut step = Value::Int(1);
         if let Some(by) = by {
             step = self.eval(frame, by)?;
-            if !(step.is_na() || step.as_f64() > 0.0) {
-                let message = "the step of a loop must be more than 0";
+            if step.as_f64() == 0.0 {
+                let message = "the step of a loop must not be 0";
                 return self.error(message.to_string(), by.span);
+            }
+            // The sign has no effect, because the limits give the direction (reference manual of
+            // version 5, entry "for").
+            if step.as_f64() < 0.0 {
+                step = self.unary(UnOp::Neg, &step, by.span)?;
             }
         }
         // The direction comes from the first values and does not change (user manual, page
@@ -1027,7 +1165,7 @@ impl<'a> Instance<'a> {
                 break;
             }
             self.iterate(expr.span)?;
-            self.set(frame, *slot, counter.clone());
+            self.set(frame, *slot, counter.clone(), expr.span)?;
             match self.block(frame, body)? {
                 Flow::Next(value) => last = value,
                 Flow::Break => break,
@@ -1073,9 +1211,9 @@ impl<'a> Instance<'a> {
             };
             self.iterate(expr.span)?;
             if let Some(index) = index {
-                self.set(frame, *index, Value::Int(position as i64));
+                self.set(frame, *index, Value::Int(position as i64), expr.span)?;
             }
-            self.set(frame, *item, value);
+            self.set(frame, *item, value, expr.span)?;
             match self.block(frame, body)? {
                 Flow::Next(value) => last = value,
                 Flow::Break => break,

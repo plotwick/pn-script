@@ -1,14 +1,18 @@
 //! Dates and times. The time zone of the exchange is always New York.
+//!
+//! Providers do not agree on the time of a daily bar. Midnight in New York and midnight in UTC are
+//! both correct, and `bar_time` gives the same date for them.
 
 use chrono::{
-    DateTime, Datelike, FixedOffset, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta,
-    TimeZone, Timelike,
+    DateTime, Datelike, FixedOffset, Months, NaiveDate, NaiveDateTime, NaiveTime, Offset,
+    TimeDelta, TimeZone, Timelike,
 };
 use chrono_tz::America::New_York;
 use chrono_tz::Tz;
 use study_core::TimeFrame;
 
-use super::{Args, Builtin, Fault, Kind, Param, Ret};
+use super::vars::Env;
+use super::{Args, Builtin, Cx, Fault, Kind, Param, Ret};
 use crate::value::{Const, Ty, Value};
 
 type Result = std::result::Result<Value, Fault>;
@@ -20,18 +24,26 @@ const PARTS: &[Param] = &[
 ];
 
 pub static FUNCTIONS: &[Builtin] = &[
-    Builtin::pure("year", PARTS, Ret::Int, |_, args| part(args, get_year)),
-    Builtin::pure("month", PARTS, Ret::Int, |_, args| part(args, get_month)),
-    Builtin::pure("weekofyear", PARTS, Ret::Int, |_, args| {
-        part(args, get_week)
+    Builtin::pure("year", PARTS, Ret::Int, |cx, args| part(cx, args, get_year)),
+    Builtin::pure("month", PARTS, Ret::Int, |cx, args| {
+        part(cx, args, get_month)
     }),
-    Builtin::pure("dayofmonth", PARTS, Ret::Int, |_, args| part(args, get_day)),
-    Builtin::pure("dayofweek", PARTS, Ret::Int, |_, args| {
-        part(args, get_weekday)
+    Builtin::pure("weekofyear", PARTS, Ret::Int, |cx, args| {
+        part(cx, args, get_week)
     }),
-    Builtin::pure("hour", PARTS, Ret::Int, |_, args| part(args, get_hour)),
-    Builtin::pure("minute", PARTS, Ret::Int, |_, args| part(args, get_minute)),
-    Builtin::pure("second", PARTS, Ret::Int, |_, args| part(args, get_second)),
+    Builtin::pure("dayofmonth", PARTS, Ret::Int, |cx, args| {
+        part(cx, args, get_day)
+    }),
+    Builtin::pure("dayofweek", PARTS, Ret::Int, |cx, args| {
+        part(cx, args, get_weekday)
+    }),
+    Builtin::pure("hour", PARTS, Ret::Int, |cx, args| part(cx, args, get_hour)),
+    Builtin::pure("minute", PARTS, Ret::Int, |cx, args| {
+        part(cx, args, get_minute)
+    }),
+    Builtin::pure("second", PARTS, Ret::Int, |cx, args| {
+        part(cx, args, get_second)
+    }),
     Builtin::pure(
         "timestamp",
         &[Param::new("dateString", Kind::Str)],
@@ -89,49 +101,65 @@ pub fn constant(name: &str) -> Option<(Const, Ty)> {
     Some((Const::Int(index as i64 + 1), Ty::Int))
 }
 
-pub fn year(time: i64) -> Value {
-    new_york(time, get_year)
+pub fn year(env: Env) -> Value {
+    of_bar(env, get_year)
 }
 
-pub fn month(time: i64) -> Value {
-    new_york(time, get_month)
+pub fn month(env: Env) -> Value {
+    of_bar(env, get_month)
 }
 
-pub fn week_of_year(time: i64) -> Value {
-    new_york(time, get_week)
+pub fn week_of_year(env: Env) -> Value {
+    of_bar(env, get_week)
 }
 
-pub fn day_of_month(time: i64) -> Value {
-    new_york(time, get_day)
+pub fn day_of_month(env: Env) -> Value {
+    of_bar(env, get_day)
 }
 
-pub fn day_of_week(time: i64) -> Value {
-    new_york(time, get_weekday)
+pub fn day_of_week(env: Env) -> Value {
+    of_bar(env, get_weekday)
 }
 
-pub fn hour(time: i64) -> Value {
-    new_york(time, get_hour)
+pub fn hour(env: Env) -> Value {
+    of_bar(env, get_hour)
 }
 
-pub fn minute(time: i64) -> Value {
-    new_york(time, get_minute)
+pub fn minute(env: Env) -> Value {
+    of_bar(env, get_minute)
 }
 
-pub fn second(time: i64) -> Value {
-    new_york(time, get_second)
+pub fn second(env: Env) -> Value {
+    of_bar(env, get_second)
 }
 
-/// The number of the calendar day in New York.
-pub fn day_number(time: i64) -> f64 {
-    let local = Zone::Named(New_York).local(time);
+/// The local date and time of a bar.
+///
+/// A bar of a day or more at midnight in UTC has the UTC date. In New York that time is in the
+/// evening of the day before, and no provider starts a daily bar there.
+fn bar_time(time: i64, timeframe: TimeFrame) -> Option<NaiveDateTime> {
+    if is_utc_day(time, timeframe) {
+        return Some(DateTime::from_timestamp_millis(time)?.naive_utc());
+    }
+    Zone::Named(New_York).local(time)
+}
+
+fn is_utc_day(time: i64, timeframe: TimeFrame) -> bool {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let is_intraday = matches!(timeframe, TimeFrame::Min(_) | TimeFrame::Hour(_));
+    !is_intraday && time.rem_euclid(DAY) == 0
+}
+
+/// The number of the calendar day of the current bar.
+pub fn day_number(env: Env) -> f64 {
+    let local = bar_time(env.current().time, env.timeframe());
     local.map_or(f64::NAN, |local| f64::from(local.num_days_from_ce()))
 }
 
-/// The number of the calendar day, week, or month in New York that contains a time. A week starts
-/// on Monday. An impossible time gives 0.
-pub fn period_number(time: i64, timeframe: TimeFrame) -> i64 {
-    let local = Zone::Named(New_York).local(time);
-    local.map_or(0, |local| match timeframe {
+/// The number of the calendar day, week, or month that contains a bar. `bars` is the time frame of
+/// the bar. A week starts on Monday. An impossible time gives 0.
+pub fn period_number(time: i64, bars: TimeFrame, period: TimeFrame) -> i64 {
+    bar_time(time, bars).map_or(0, |local| match period {
         TimeFrame::Month => i64::from(local.year()) * 12 + i64::from(local.month0()),
         // Day 1 is a Monday.
         TimeFrame::Week => i64::from((local.num_days_from_ce() - 1).div_euclid(7)),
@@ -213,18 +241,26 @@ fn get_second(local: NaiveDateTime) -> i64 {
     i64::from(local.second())
 }
 
-fn new_york(time: i64, get: Get) -> Value {
-    let local = Zone::Named(New_York).local(time);
+fn of_bar(env: Env, get: Get) -> Value {
+    let local = bar_time(env.current().time, env.timeframe());
     local.map_or(Value::Na, |local| Value::Int(get(local)))
 }
 
-fn part(args: &Args, get: Get) -> Result {
-    let zone = if args.get(1).is_some() {
-        zone(args, 1)?
+fn part(cx: &Cx, args: &Args, get: Get) -> Result {
+    let time = args.value(0).as_int();
+    let local = if args.get(1).is_some() {
+        let zone = zone(args, 1)?;
+        time.and_then(|time| zone.local(time))
     } else {
-        Zone::Named(New_York)
+        // `dayofweek(time)` must agree with `dayofweek`. The check pass has no bars.
+        let series = cx.env.market.series;
+        let first = series.bars.first();
+        let has_utc_days = first.is_some_and(|bar| is_utc_day(bar.time, series.timeframe));
+        time.and_then(|time| match has_utc_days {
+            true => bar_time(time, series.timeframe),
+            false => Zone::Named(New_York).local(time),
+        })
     };
-    let local = args.value(0).as_int().and_then(|time| zone.local(time));
     Ok(local.map_or(Value::Na, |local| Value::Int(get(local))))
 }
 
@@ -236,11 +272,13 @@ enum Zone {
 
 impl Zone {
     fn local(self, time: i64) -> Option<NaiveDateTime> {
-        let utc = DateTime::from_timestamp_millis(time)?;
-        Some(match self {
-            Self::Named(zone) => utc.with_timezone(&zone).naive_local(),
-            Self::Fixed(zone) => utc.with_timezone(&zone).naive_local(),
-        })
+        let utc = DateTime::from_timestamp_millis(time)?.naive_utc();
+        let offset = match self {
+            Self::Named(zone) => zone.offset_from_utc_datetime(&utc).fix(),
+            Self::Fixed(zone) => zone,
+        };
+        // `naive_local` panics if the local time is out of range and the UTC time is not.
+        utc.checked_add_offset(offset)
     }
 
     fn utc(self, local: NaiveDateTime) -> Option<i64> {
