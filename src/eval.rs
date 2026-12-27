@@ -3,6 +3,7 @@
 //! An `Instance` has all data of one run, so more than one can exist at the same time. A script with
 //! `request.security` runs one time on each series that it needs, and then on the chart.
 
+mod alerts;
 mod live;
 pub(crate) use live::Cache;
 
@@ -173,6 +174,7 @@ pub(crate) struct Instance<'a> {
     root: Frame,
     columns: Vec<Column>,
     objects: ObjectStore,
+    alerts: Vec<study_core::Alert>,
     /// The position of the color argument of each output.
     colors: Vec<Option<usize>>,
     /// The chains of binary operators that are in progress.
@@ -246,14 +248,14 @@ pub(crate) fn evaluate(
         instance.run_all()?;
     }
     let Instance {
-        columns, objects, ..
-    } = instance;
-    Ok(output::study(
-        &program.header,
-        &program.outputs,
         columns,
-        &objects,
-    ))
+        objects,
+        alerts,
+        ..
+    } = instance;
+    let mut result = output::study(&program.header, &program.outputs, columns, &objects);
+    result.alerts = alerts;
+    Ok(result)
 }
 
 /// Finds the value of an input for one run.
@@ -310,6 +312,7 @@ impl<'a> Instance<'a> {
             root: Frame::new(&[], program.sites),
             columns: columns.collect(),
             objects: ObjectStore::new(program.header.limits),
+            alerts: Vec::new(),
             colors: colors.collect(),
             chains: Vec::new(),
             iterations: 0,
@@ -977,6 +980,21 @@ impl<'a> Instance<'a> {
         span: Span,
     ) -> EvalResult<Value> {
         let is_secondary = matches!(self.mode, Mode::Secondary { .. });
+        if matches!(action, Action::Alert) {
+            if !is_secondary
+                && self.market.live.is_some()
+                && self.bar + 1 == self.market.series.bars.len()
+            {
+                self.record_alert(
+                    &Args {
+                        name: builtin.name,
+                        values,
+                    },
+                    span,
+                )?;
+            }
+            return Ok(Value::Na);
+        }
         let place = &mut frame.children[child as usize];
         if !matches!(place, Child::Builtin(_)) {
             *place = Child::Builtin(Box::default());

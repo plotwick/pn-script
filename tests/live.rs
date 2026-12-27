@@ -5,7 +5,7 @@ use pn_script::PineEngine;
 use std::sync::Arc;
 use study_core::{
     Color, CompileOptions, CompiledScript, InputValues, LiveBar, LoadedData, ScriptEngine,
-    Severity, TimeFrame,
+    TimeFrame,
 };
 
 fn compile(body: &str) -> Box<dyn CompiledScript> {
@@ -101,7 +101,7 @@ plot(count())",
 }
 
 #[test]
-fn metadata_and_unsupported_warnings_reach_the_host() {
+fn metadata_and_live_alert_support_reach_the_host() {
     let mut series = daily(&[1.]).0;
     series.timeframe = TimeFrame::Hour(1);
     let mut data = LoadedData::new(Arc::new(series), vec![]);
@@ -114,9 +114,9 @@ fn metadata_and_unsupported_warnings_reach_the_host() {
     // The first open is 05:00 UTC.
     assert_eq!(out.plots[1].values[0], 14.);
     assert_eq!(out.plots[2].values[0], 14.);
-    assert_eq!(script.warnings().len(), 2);
-    assert_eq!(script.warnings()[0].severity, Severity::Warning);
-    assert_eq!(script.warnings()[0].line, 6);
+    assert!(script.warnings().is_empty());
+    assert!(script.has_alerts());
+    assert!(out.alerts.is_empty());
 }
 
 #[test]
@@ -231,4 +231,50 @@ fn intrabar_drawing_handles_get_a_positioned_diagnostic() {
     assert_eq!(errors[0].code, study_core::DiagnosticCode::Unsupported);
     assert_eq!(errors[0].line, 3);
     assert!(errors[0].message.contains("drawing handles in varip"));
+}
+
+#[test]
+fn live_alerts_obey_conditions_and_only_emit_on_the_primary_bar() {
+    use study_core::AlertFrequency::*;
+    let script = compile(
+        r#"plot(request.security(syminfo.tickerid, timeframe.period, close))
+if close > 11
+    alert("up " + str.tostring(close), alert.freq_all)
+alert("close", alert.freq_once_per_bar_close)
+alertcondition(close > 12, "high", "{{ticker}} - {{close}}")
+alert("default")"#,
+    );
+    let mut live = script.start_live().unwrap();
+    let inputs = InputValues::new();
+    let data = tick(&[30., 12.], 1, true, false);
+    assert!(
+        script
+            .run(&data.clone().with_live_bar(None), &inputs)
+            .unwrap()
+            .alerts
+            .is_empty()
+    );
+    let a = live.update(&data, &inputs).unwrap().alerts;
+    assert_eq!(a.len(), 2);
+    assert_eq!(a[0].message, "up 12");
+    assert_eq!(a[0].frequency, EveryCall);
+    assert_eq!(a[1].frequency, FirstPerBar);
+    let b = live
+        .update(&tick(&[30., 13.], 2, false, true), &inputs)
+        .unwrap()
+        .alerts;
+    assert_eq!(b.len(), 4);
+    assert_eq!(b[1].frequency, OnClose);
+    assert_eq!(b[2].title, "high");
+    assert_eq!(b[2].message, "TEST - 13");
+}
+
+#[test]
+fn alert_all_preserves_multiple_calls_from_a_loop() {
+    let script = compile("for i = 1 to 3\n    alert(str.tostring(i), alert.freq_all)\nplot(close)");
+    let output = script
+        .run(&tick(&[10., 12.], 1, true, false), &InputValues::new())
+        .unwrap();
+    let messages: Vec<_> = output.alerts.iter().map(|a| a.message.as_str()).collect();
+    assert_eq!(messages, ["1", "2", "3"]);
 }

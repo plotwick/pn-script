@@ -57,7 +57,7 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
         source,
         lines: LineIndex::new(source),
         errors: Vec::new(),
-        warnings: Vec::new(),
+        has_alerts: false,
         market: Market::new(&series, 0.01, script.version),
         reassigned,
         names: HashMap::new(),
@@ -95,10 +95,8 @@ pub(crate) fn check(script: &Script, source: &str, name: &str) -> Result<Program
         checker.errors.sort_by_key(|error| error.span.start);
         return Err(checker.errors);
     }
-    checker.warnings.sort_by_key(|w| w.span.start);
-    checker.warnings.dedup_by_key(|w| w.span);
     Ok(Program {
-        warnings: checker.warnings,
+        has_alerts: checker.has_alerts,
         version: script.version,
         header: checker.header.unwrap_or_default(),
         consts: checker.consts,
@@ -260,7 +258,7 @@ struct Checker<'a> {
     source: &'a str,
     lines: LineIndex,
     errors: Vec<Diagnostic>,
-    warnings: Vec<Diagnostic>,
+    has_alerts: bool,
     /// A market with no bars, for functions that depend only on their arguments.
     market: Market<'a>,
     reassigned: HashSet<&'a str>,
@@ -1958,16 +1956,10 @@ impl<'a> Checker<'a> {
             }
         }
         match builtin.action {
-            Action::Ignored => {
-                if matches!(name, "alert" | "alertcondition") {
-                    self.warnings.push(Diagnostic::unsupported_warning(
-                        name,
-                        span,
-                        self.source,
-                        &self.lines,
-                    ));
-                }
-                self.constant(Const::Na, Ty::Void, span)
+            Action::Ignored => self.constant(Const::Na, Ty::Void, span),
+            Action::Alert => {
+                self.has_alerts = true;
+                self.runtime_call(ctx, builtin, args, ty, site, span)
             }
             Action::Unsupported(feature) => {
                 self.unsupported(feature, span);

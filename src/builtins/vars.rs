@@ -307,7 +307,6 @@ pub static FUNCTIONS: &[Builtin] = &[
     cast("line", LINE, Ret::Line),
     cast("label", LABEL, Ret::Label),
     cast("box", BOX, Ret::Box),
-    // This crate has no alerts for scripts.
     Builtin::new(
         "alert",
         &[
@@ -315,7 +314,7 @@ pub static FUNCTIONS: &[Builtin] = &[
             Param::optional("freq", Kind::Member("alert.freq")),
         ],
         Ret::Void,
-        Action::Ignored,
+        Action::Alert,
     ),
     Builtin::new(
         "alertcondition",
@@ -325,7 +324,7 @@ pub static FUNCTIONS: &[Builtin] = &[
             Param::optional("message", Kind::Str),
         ],
         Ret::Void,
-        Action::Ignored,
+        Action::Alert,
     ),
     // This crate keeps the full history of each series, so a limit is not necessary.
     Builtin::new(

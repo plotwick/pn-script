@@ -214,6 +214,7 @@ pub(crate) enum Action {
     Average(fn(&mut Cx, f64, usize) -> f64),
     /// The call reads or changes the lines, the labels, or the boxes of the run.
     Object(ObjectRun),
+    Alert,
     /// The arguments are checked, and the call then does nothing.
     Ignored,
     /// The `indicator` declaration.

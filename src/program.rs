@@ -16,7 +16,7 @@ use crate::value::{Const, Ty};
 
 #[derive(Debug)]
 pub(crate) struct Program {
-    pub warnings: Vec<study_core::Diagnostic>,
+    pub has_alerts: bool,
     pub version: u32,
     pub header: Header,
     pub consts: Vec<Const>,

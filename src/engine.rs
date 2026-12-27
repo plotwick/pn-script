@@ -86,8 +86,8 @@ impl CompiledScript for CompiledPine {
         }))
     }
 
-    fn warnings(&self) -> &[Diagnostic] {
-        &self.program.warnings
+    fn has_alerts(&self) -> bool {
+        self.program.has_alerts
     }
 
     fn inputs(&self) -> &[InputDecl] {

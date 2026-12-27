@@ -56,7 +56,9 @@ For a historical batch call `run`. For live updates keep one runner from `script
 
 The runner restores ordinary variables and drawings from the previous close. It keeps `varip` values across ticks. A new input set, new history or a changed symbol can require a fresh evaluation. Scripts that request other series recompute the prefix because their remote bars can change. A historical reload cannot recreate earlier intrabar ticks.
 
-Read `script.warnings()` after compilation. The engine reports alert calls there. It never delivers notifications. The output includes custom candles, OHLC bars, step lines, per-bar fill colors and basic fixed-position tables.
+The engine emits alert candidates in `StudyOutput::alerts` on the newest live chart bar. The host decides how to deliver them. Keep one `study_core::AlertTracker` per study. The default `alert()` frequency selects the first call per bar. Use `alert.freq_all` for every execution or `alert.freq_once_per_bar_close` for a confirmed update. Each true `alertcondition()` has its own once-per-bar limit. The alert message accepts ticker, interval, time, OHLC and volume placeholders. Unknown placeholders remain literal.
+
+The output includes custom candles, OHLC bars, step lines, per-bar fill colors and basic fixed-position tables.
 
 ## Development
 
