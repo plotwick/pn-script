@@ -10,7 +10,7 @@ Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-pn-script = { git = "https://github.com/plotwick/pn-script" }
+pn-script = "0.1"
 ```
 
 Compile a script, and run it on your bars:
@@ -69,3 +69,7 @@ cargo test
 ```
 
 See [AGENTS.md](AGENTS.md) for the rules.
+
+## License
+
+This project uses the [MIT License](LICENSE.txt).

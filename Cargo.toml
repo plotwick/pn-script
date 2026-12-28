@@ -3,15 +3,16 @@ name = "pn-script"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-publish = false
 description = "Independent lexer, parser, and evaluator for TradingView Pine Script v5 and v6 indicators"
+license = "MIT"
+readme = "README.md"
 keywords = ["pinescript", "pine-script", "tradingview", "indicators", "interpreter"]
 repository = "https://github.com/plotwick/pn-script"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
-study-core = { git = "https://github.com/plotwick/study-core" }
+study-core = "0.1.0"
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
